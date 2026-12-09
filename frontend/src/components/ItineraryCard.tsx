@@ -8,9 +8,6 @@ interface ItineraryCardProps {
   cheapest: boolean
 }
 
-/** A connection with at most this much slack over its required minimum is flagged as tight. */
-const TIGHT_CONNECTION_SLACK_MINUTES = 15
-
 export function ItineraryCard({ itinerary, fastest, cheapest }: ItineraryCardProps) {
   const first = itinerary.segments[0]
   const last = itinerary.segments[itinerary.segments.length - 1]
@@ -84,54 +81,94 @@ function ClockTime({ iso, referenceIso, large = false }: { iso: string; referenc
 
 /**
  * One flight. On a direct itinerary the card's summary already shows this flight's times, duration
- * and price, so the row only adds what is new: which flight it is. On a connection each row
- * carries its own times, duration and price, because those differ from the trip totals.
+ * and price, so the row only adds what is new: which flight it is. On a connection the flight is
+ * drawn as a stretch of a vertical timeline: departure, the flight itself, arrival. Read top to
+ * bottom, the timeline is the journey in the order the traveller lives it.
  */
 function SegmentRow({ segment, tripStartIso, onlySegment }: { segment: Segment; tripStartIso: string; onlySegment: boolean }) {
   const flight = [segment.flightNumber, segment.airline, segment.aircraft && aircraftName(segment.aircraft)]
-  const details = onlySegment ? flight : [...flight, formatDuration(segment.durationMinutes), formatPrice(segment.price)]
-  return (
-    <li className={onlySegment ? 'leg leg--only' : 'leg'}>
-      {!onlySegment && (
-        <div className="leg__times">
-          <ClockTime iso={segment.departureTime} referenceIso={tripStartIso} />
-          <span aria-hidden="true">→</span>
-          <ClockTime iso={segment.arrivalTime} referenceIso={tripStartIso} />
+  if (onlySegment) {
+    return (
+      <li className="leg leg--only">
+        <div className="leg__route">
+          <Place airport={segment.origin} />
+          <span aria-hidden="true"> → </span>
+          <span className="visually-hidden"> to </span>
+          <Place airport={segment.destination} />
         </div>
-      )}
-      <div className="leg__route">
-        <span>
-          {segment.origin.city} <abbr title={segment.origin.name}>{segment.origin.code}</abbr>
-        </span>
-        <span aria-hidden="true"> → </span>
-        <span className="visually-hidden"> to </span>
-        <span>
-          {segment.destination.city} <abbr title={segment.destination.name}>{segment.destination.code}</abbr>
+        <FlightDetails details={flight} />
+      </li>
+    )
+  }
+  return (
+    <li className="leg">
+      <div className="timeline">
+        <ClockTime iso={segment.departureTime} referenceIso={tripStartIso} />
+        <span className="timeline__rail timeline__rail--departure" aria-hidden="true" />
+        <span className="timeline__place">
+          <span className="visually-hidden">Depart </span>
+          <Place airport={segment.origin} />
         </span>
       </div>
-      <div className="leg__meta">
-        {details.filter(Boolean).map((detail, index, shown) => (
-          // Each item keeps its separator, so a wrapped line never starts with a stray dot.
-          <span key={index} className="leg__detail">
-            {detail}
-            {index < shown.length - 1 && ' · '}
-          </span>
-        ))}
+      <div className="timeline">
+        <span />
+        <span className="timeline__rail" aria-hidden="true" />
+        <FlightDetails details={[...flight, formatDuration(segment.durationMinutes), formatPrice(segment.price)]} />
+      </div>
+      <div className="timeline">
+        <ClockTime iso={segment.arrivalTime} referenceIso={tripStartIso} />
+        <span className="timeline__rail timeline__rail--arrival" aria-hidden="true" />
+        <span className="timeline__place">
+          <span className="visually-hidden">Arrive </span>
+          <Place airport={segment.destination} />
+        </span>
       </div>
     </li>
   )
 }
 
-function LayoverRow({ layover }: { layover: Layover }) {
-  const tight = layover.durationMinutes - layover.minimumMinutes <= TIGHT_CONNECTION_SLACK_MINUTES
+function Place({ airport }: { airport: Segment['origin'] }) {
   return (
-    <li className={`layover${tight ? ' layover--tight' : ''}`}>
-      <span className="layover__duration">{formatDuration(layover.durationMinutes)} layover</span>
-      <span>
-        in {layover.airport.city} ({layover.airport.code})
-      </span>
-      <span className="layover__type">{layover.type === 'DOMESTIC' ? 'Domestic' : 'International'} connection</span>
-      {tight && <span className="badge badge--warning">Tight · minimum is {formatDuration(layover.minimumMinutes)}</span>}
+    <span className="place">
+      {airport.city} <abbr title={airport.name}>{airport.code}</abbr>
+    </span>
+  )
+}
+
+function FlightDetails({ details }: { details: (string | null | undefined | false)[] }) {
+  return (
+    <div className="leg__meta">
+      {details.filter(Boolean).map((detail, index, shown) => (
+        // Each item keeps its separator, so a wrapped line never starts with a stray dot.
+        <span key={index} className="leg__detail">
+          {detail}
+          {index < shown.length - 1 && ' · '}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function LayoverRow({ layover }: { layover: Layover }) {
+  // Tight means exactly at the shortest layover the connection rules allow: 45m domestic, 90m international.
+  const tight = layover.durationMinutes <= layover.minimumMinutes
+  const tightLabel = `Tight connection (${formatDuration(layover.durationMinutes)})`
+  return (
+    <li className={`timeline layover${tight ? ' layover--tight' : ''}`}>
+      <span />
+      <span className="timeline__rail timeline__rail--layover" aria-hidden="true" />
+      <div className="layover__body">
+        <span className="layover__duration">{formatDuration(layover.durationMinutes)} layover</span>
+        <span>
+          in {layover.airport.city} ({layover.airport.code})
+        </span>
+        <span className="layover__type">{layover.type === 'DOMESTIC' ? 'Domestic' : 'International'} connection</span>
+        {tight && (
+          <span className="badge badge--warning" title={`The shortest connection allowed here is ${formatDuration(layover.minimumMinutes)}.`}>
+            {tightLabel}
+          </span>
+        )}
+      </div>
     </li>
   )
 }

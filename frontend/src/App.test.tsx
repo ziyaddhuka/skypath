@@ -76,7 +76,7 @@ describe('App', () => {
     expect(card.getByText('45m layover')).toBeInTheDocument()
     expect(card.getByText('in Chicago (ORD)')).toBeInTheDocument()
     expect(card.getByText('Domestic connection')).toBeInTheDocument()
-    expect(card.getByText('Tight · minimum is 45m')).toBeInTheDocument()
+    expect(card.getByText('Tight connection (45m)')).toBeInTheDocument()
     expect(card.getByText('Cheapest')).toBeInTheDocument()
   })
 

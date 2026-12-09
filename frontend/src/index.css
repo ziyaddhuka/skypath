@@ -1,8 +1,8 @@
 :root {
-  --bg: #f4f6fa;
+  --bg: #eef1f6;
   --surface: #ffffff;
-  --surface-muted: #f1f4f9;
-  --border: #d9dfe9;
+  --surface-muted: #f5f7fb;
+  --border: #c5cedc;
   --text: #16202f;
   --text-muted: #5a677a;
   --primary: #1d4ed8;
@@ -15,7 +15,7 @@
   --warning: #8a5300;
   --warning-soft: #fff1d6;
   --radius: 12px;
-  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 16px rgb(16 24 40 / 6%);
+  --shadow: 0 1px 2px rgb(16 24 40 / 8%), 0 2px 8px rgb(16 24 40 / 5%);
 
   color: var(--text);
   background: var(--bg);
@@ -577,6 +577,11 @@ select {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.card:hover {
+  border-color: var(--primary);
 }
 
 .card__summary {
@@ -703,32 +708,25 @@ select {
 }
 
 .legs {
-  padding: 2px 20px 12px;
+  padding: 12px 20px 14px;
   background: var(--surface-muted);
   border-top: 1px solid var(--border);
-}
-
-.leg {
-  display: grid;
-  /* Wide enough for two times that both carry a day marker: 22:00+1 → 02:00+2 */
-  grid-template-columns: 10.5rem minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 4px 16px;
-  padding-top: 10px;
   font-size: 0.9375rem;
 }
 
+/* A direct flight: one line saying which flight it is. */
 .leg--only {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 16px;
 }
 
-.leg__times {
-  display: flex;
-  gap: 6px;
-  font-weight: 600;
+.leg--only .leg__meta {
+  text-align: right;
 }
 
-.leg__route abbr {
+.place abbr {
   color: var(--text-muted);
   font-weight: 600;
   text-decoration: none;
@@ -737,7 +735,6 @@ select {
 .leg__meta {
   color: var(--text-muted);
   font-size: 0.875rem;
-  text-align: right;
 }
 
 .leg__detail {
@@ -745,16 +742,85 @@ select {
   white-space: pre;
 }
 
+/*
+ * A connection is drawn as a vertical timeline. Every row has the same three columns: clock
+ * time, the rail, and what happens there. The rail cells stack into one continuous line: solid
+ * while flying, dashed while waiting, with a dot at each departure and arrival.
+ */
+.timeline {
+  display: grid;
+  /* Wide enough for a time with a day marker: 22:00+1 */
+  grid-template-columns: 4.25rem 12px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+}
+
+.timeline > .clock {
+  /* Left-aligned, so the times sit directly under the departure time in the card's summary. */
+  font-weight: 600;
+}
+
+.timeline__place {
+  font-weight: 500;
+}
+
+.timeline__rail {
+  position: relative;
+  align-self: stretch;
+  min-height: 1.75rem;
+}
+
+.timeline__rail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  border-left: 2px solid var(--text-muted);
+}
+
+.timeline__rail--departure::before {
+  top: 50%;
+}
+
+.timeline__rail--arrival::before {
+  bottom: 50%;
+}
+
+.timeline__rail--departure::after,
+.timeline__rail--arrival::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  box-sizing: border-box;
+  border: 2px solid var(--text-muted);
+  border-radius: 50%;
+  background: var(--surface-muted);
+}
+
+.timeline__rail--layover::before {
+  border-left: 2px dashed var(--border);
+}
+
+.layover--tight .timeline__rail--layover::before {
+  border-left-color: var(--warning);
+}
+
 .layover {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.layover__body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  margin: 10px 0 0 6px;
-  padding: 6px 0 6px 14px;
-  border-left: 2px dashed var(--border);
-  color: var(--text-muted);
-  font-size: 0.875rem;
+  padding: 10px 0;
 }
 
 .layover__duration {
@@ -768,10 +834,6 @@ select {
   border-radius: 999px;
   font-size: 0.75rem;
   white-space: nowrap;
-}
-
-.layover--tight {
-  border-left-color: var(--warning);
 }
 
 /* ---------- Messages and loading ---------- */
@@ -902,11 +964,11 @@ select {
     border-top: 1px solid var(--border);
   }
 
-  .leg {
+  .leg--only {
     grid-template-columns: 1fr;
   }
 
-  .leg__meta {
+  .leg--only .leg__meta {
     text-align: left;
   }
 }
