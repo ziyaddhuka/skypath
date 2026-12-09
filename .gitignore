@@ -1,0 +1,17 @@
+# The challenge brief is kept locally, not published with the solution
+instructions.md
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# Local tooling
+.claude/
+
+# Build output
+target/
+node_modules/
+dist/
+coverage/
