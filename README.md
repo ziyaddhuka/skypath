@@ -299,6 +299,73 @@ minimum connection times are exactly the kind of value that changes without a co
   empty, server-error, network-error and retry states, plus the airport picker, result filters
   and URL handling.
 
+## How this would change in production
+
+This prototype loads one day of schedules from a file into memory, because that is what the
+brief asks for. A real flight search does not work that way, and it is worth being clear about
+which parts of this design would survive and which would not.
+
+### Where the data would come from
+
+Flight content comes from external suppliers: global distribution systems and airlines' own
+booking APIs. Prices and seat availability change by the minute, so they cannot be loaded once
+and kept.
+
+```
+Browser → Search API → Supplier gateway → Supplier A
+                                        → Supplier B
+                                        → Supplier C
+```
+
+The search API would call a gateway, and the gateway would query several suppliers in parallel,
+translate each response into one common shape, then merge and de-duplicate the results.
+
+### What would stay
+
+- **The layering.** Only `FlightRepository` knows the data comes from a file. The controller,
+  validation, response shapes and error format would not change.
+- **The API contract and the frontend.** They describe itineraries, segments and layovers, not
+  where those came from.
+- **The connection rules as a concept**, although real minimum connection times vary by airport,
+  terminal and airline, and come from industry data rather than two constants.
+- **Statelessness.** The API keeps no per-user state, so it can already run as many instances
+  behind a load balancer.
+
+### What would not
+
+- **The search algorithm, in its current form.** It asks "which flights leave this airport in
+  this time window?" once for every flight it considers. That is free against an in-memory index and
+  far too many calls against a remote supplier. Suppliers generally return complete, priced
+  itineraries, so connection building would move to them, or to a dedicated schedule service
+  fed by a bulk schedule feed.
+- **Loading at startup.** Each instance holds its own copy of the data and needs a restart to
+  change it. That is fine for 300 flights and wrong for live inventory.
+- **Returning every result.** A real route can have thousands of options, so sorting and
+  filtering would move to the server, with pagination.
+- **Summing segment prices.** Real fares are priced for the whole journey, not per flight.
+
+### What would have to be added
+
+- **Timeouts and partial results.** Suppliers are slow and sometimes fail. One slow supplier
+  must not hold up the others, and the user should see what did come back.
+- **A shared cache for shop results, such as Redis.** The same routes are searched repeatedly,
+  and supplier calls are slow and often billed per request. Storing each search's results in
+  Redis under a key built from origin, destination and date, with a short expiry, lets every
+  API instance serve repeat searches from the cache. It also gives pagination, sorting and
+  filtering something to work from without calling the suppliers again. The expiry has to be
+  short, because a cached price or seat can be gone by the time the user tries to book; the
+  price must be confirmed with the supplier before booking.
+- **Rate limiting and circuit breakers** towards each supplier.
+- **Asynchronous search**, where results stream to the browser as each supplier answers,
+  instead of one request that waits for the slowest.
+- **Monitoring** of latency, error rate and result counts per supplier.
+
+### The honest summary
+
+The structure scales; the data strategy does not, and was never meant to. I did not build a
+mock gateway or fake suppliers, because the brief does not ask for them and simulated
+infrastructure would add code without adding correctness.
+
 ## What I would improve with more time
 
 - **Pagination or a result cap** on the API, before the dataset grows.
