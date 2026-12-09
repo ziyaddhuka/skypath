@@ -1,0 +1,73 @@
+/**
+ * Display helpers.
+ *
+ * API times look like 2024-03-15T08:30:00-04:00: local wall-clock time plus the airport's offset.
+ * To show a time "as the airport's clock reads" we take the local part of the string directly.
+ * Passing it through `new Date()` would convert it to the browser's time zone, which is wrong for
+ * every airport the user is not standing in.
+ */
+
+const MINUTES_PER_HOUR = 60
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+export function formatDuration(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / MINUTES_PER_HOUR)
+  const minutes = totalMinutes % MINUTES_PER_HOUR
+  if (hours === 0) return `${minutes}m`
+  if (minutes === 0) return `${hours}h`
+  return `${hours}h ${minutes}m`
+}
+
+const priceFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+
+/** The dataset has no currency field; US dollars are assumed (see README). */
+export function formatPrice(amount: number): string {
+  return priceFormat.format(amount)
+}
+
+/** "2024-03-15T08:30:00-04:00" -> "08:30" */
+export function localTime(isoWithOffset: string): string {
+  return isoWithOffset.slice(11, 16)
+}
+
+/** "2024-03-15T08:30:00-04:00" -> "2024-03-15" */
+export function localDate(isoWithOffset: string): string {
+  return isoWithOffset.slice(0, 10)
+}
+
+function dateOnlyToUtcMs(isoDate: string): number {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  return Date.UTC(year, month - 1, day)
+}
+
+/**
+ * Whole calendar days from one local date to another: how many times the date on the wall changes,
+ * not elapsed time. Sydney 09:00 Mar 15 -> Los Angeles 06:00 Mar 15 is 0, despite 15 hours of flying.
+ */
+export function calendarDaysBetween(fromIso: string, toIso: string): number {
+  return Math.round((dateOnlyToUtcMs(localDate(toIso)) - dateOnlyToUtcMs(localDate(fromIso))) / MS_PER_DAY)
+}
+
+/** 1 -> "+1", -1 -> "−1", 0 -> "" */
+export function dayOffsetLabel(days: number): string {
+  if (days === 0) return ''
+  return days > 0 ? `+${days}` : `−${Math.abs(days)}`
+}
+
+const longDateFormat = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+/** "2024-03-15" (or a full timestamp) -> "Fri, Mar 15, 2024", independent of the browser's zone. */
+export function formatDate(iso: string): string {
+  return longDateFormat.format(new Date(dateOnlyToUtcMs(localDate(iso))))
+}
+
+export function stopsLabel(stops: number): string {
+  if (stops === 0) return 'Direct'
+  return stops === 1 ? '1 stop' : `${stops} stops`
+}
