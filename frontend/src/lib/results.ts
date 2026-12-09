@@ -3,8 +3,12 @@ import { localTime } from './format'
 
 export type SortKey = 'duration' | 'price' | 'departure'
 export type StopsFilter = 'any' | 0 | 1 | 2
-export type TimeOfDay = 'early' | 'morning' | 'afternoon' | 'evening'
-export type TimeOfDayFilter = 'any' | TimeOfDay
+
+/** A span of the day on an airport's local clock, in minutes after midnight. Both ends inclusive. */
+export interface TimeWindow {
+  from: number
+  to: number
+}
 
 /**
  * Everything the user can narrow the results by. All of it is applied in the browser to the list
@@ -12,39 +16,39 @@ export type TimeOfDayFilter = 'any' | TimeOfDay
  */
 export interface Filters {
   stops: StopsFilter
-  /** Local time at the origin airport when the trip starts. */
-  departure: TimeOfDayFilter
-  /** Local time at the destination airport when the trip ends. */
-  arrival: TimeOfDayFilter
+  /** Window for the local time at the origin airport when the trip starts. null = any time. */
+  departure: TimeWindow | null
+  /** Window for the local time at the destination airport when the trip ends. null = any time. */
+  arrival: TimeWindow | null
   /** Longest acceptable trip, layovers included. null = no limit. */
   maxDurationMinutes: number | null
   /** Highest acceptable total price. null = no limit. */
   maxPrice: number | null
 }
 
-export const NO_FILTERS: Filters = { stops: 'any', departure: 'any', arrival: 'any', maxDurationMinutes: null, maxPrice: null }
+export const NO_FILTERS: Filters = { stops: 'any', departure: null, arrival: null, maxDurationMinutes: null, maxPrice: null }
 
-export const TIMES_OF_DAY: { value: TimeOfDay; label: string; range: string; fromHour: number }[] = [
-  { value: 'early', label: 'Early morning', range: '00:00 – 05:59', fromHour: 0 },
-  { value: 'morning', label: 'Morning', range: '06:00 – 11:59', fromHour: 6 },
-  { value: 'afternoon', label: 'Afternoon', range: '12:00 – 17:59', fromHour: 12 },
-  { value: 'evening', label: 'Evening', range: '18:00 – 23:59', fromHour: 18 },
-]
+const MINUTES_PER_HOUR = 60
 
 /**
- * Which part of the day an API timestamp falls in, on the airport's own clock. Reads the local
- * hour straight from the string, like every other time shown in the UI.
+ * Minutes after midnight on the airport's own clock. Reads the local time straight from the
+ * string, like every other time shown in the UI, so the window means "what the departure board
+ * says" and not the browser's or UTC's idea of the time.
  */
-export function timeOfDay(isoWithOffset: string): TimeOfDay {
-  const hour = Number(localTime(isoWithOffset).slice(0, 2))
-  // Last period that has started by this hour.
-  return TIMES_OF_DAY.reduce((current, period) => (hour >= period.fromHour ? period.value : current), TIMES_OF_DAY[0].value)
+export function minutesOfDay(isoWithOffset: string): number {
+  const time = localTime(isoWithOffset)
+  return Number(time.slice(0, 2)) * MINUTES_PER_HOUR + Number(time.slice(3, 5))
+}
+
+function inWindow(isoWithOffset: string, window: TimeWindow): boolean {
+  const minutes = minutesOfDay(isoWithOffset)
+  return minutes >= window.from && minutes <= window.to
 }
 
 export function matchesFilters(itinerary: Itinerary, filters: Filters): boolean {
   if (filters.stops !== 'any' && itinerary.stops !== filters.stops) return false
-  if (filters.departure !== 'any' && timeOfDay(itinerary.departureTime) !== filters.departure) return false
-  if (filters.arrival !== 'any' && timeOfDay(itinerary.arrivalTime) !== filters.arrival) return false
+  if (filters.departure && !inWindow(itinerary.departureTime, filters.departure)) return false
+  if (filters.arrival && !inWindow(itinerary.arrivalTime, filters.arrival)) return false
   if (filters.maxDurationMinutes !== null && itinerary.totalDurationMinutes > filters.maxDurationMinutes) return false
   if (filters.maxPrice !== null && itinerary.totalPrice > filters.maxPrice) return false
   return true
@@ -75,15 +79,28 @@ export function countByStops(itineraries: Itinerary[]): Record<number, number> {
   return counts
 }
 
-/** The parts of the day that at least one itinerary departs (or arrives) in. */
-export function timesOfDayPresent(itineraries: Itinerary[], end: 'departure' | 'arrival'): Set<TimeOfDay> {
-  return new Set(itineraries.map((itinerary) => timeOfDay(end === 'departure' ? itinerary.departureTime : itinerary.arrivalTime)))
-}
-
 export interface SliderRange {
   min: number
   max: number
   step: number
+}
+
+/**
+ * Range for a time-window slider: the whole hours that enclose every departure (or arrival) in the
+ * results, so the slider covers the times that actually occur instead of a mostly empty 24 hours.
+ * Returns null when every itinerary has the same time: a window could not narrow anything.
+ */
+export function timeWindowRange(itineraries: Itinerary[], end: 'departure' | 'arrival', step: number): SliderRange | null {
+  if (itineraries.length === 0) return null
+  const times = itineraries.map((itinerary) => minutesOfDay(end === 'departure' ? itinerary.departureTime : itinerary.arrivalTime))
+  const earliest = Math.min(...times)
+  const latest = Math.max(...times)
+  if (earliest === latest) return null
+  return {
+    min: Math.floor(earliest / MINUTES_PER_HOUR) * MINUTES_PER_HOUR,
+    max: Math.ceil(latest / MINUTES_PER_HOUR) * MINUTES_PER_HOUR,
+    step,
+  }
 }
 
 /**

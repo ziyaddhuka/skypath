@@ -402,21 +402,99 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
-.filter__select {
-  width: 100%;
-  height: 38px;
-  padding: 0 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+/*
+ * Slider: one or two native range inputs laid over a shared track. The inputs are transparent
+ * and only their handles are drawn; the track and the filled part are separate elements, so the
+ * one-handle and two-handle sliders look identical.
+ */
+.slider {
+  --thumb: 18px;
+  position: relative;
+  height: 28px;
 }
 
-.filter__range {
+.slider__track {
+  position: absolute;
+  top: 50%;
+  /* Inset by half a handle, so 0% and 100% are exactly where a handle's centre can reach. */
+  left: calc(var(--thumb) / 2);
+  right: calc(var(--thumb) / 2);
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.slider__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.slider__input {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  /* Same height as the selects beside it, so the row of controls lines up. */
-  height: 38px;
+  height: 100%;
   margin: 0;
-  accent-color: var(--primary);
+  appearance: none;
+  background: transparent;
+  /* Two inputs overlap: only the handles take the pointer, so each one stays reachable. */
+  pointer-events: none;
+}
+
+.slider__input--single {
+  /* Alone on its track, so a click anywhere along it can move the handle. */
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.slider__input:focus-visible {
+  outline: none;
+}
+
+.slider__input::-webkit-slider-runnable-track {
+  height: 4px;
+  background: transparent;
+}
+
+.slider__input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  /* Centre the handle on the 4px track. */
+  margin-top: calc((4px - var(--thumb)) / 2);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--primary);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.slider__input::-moz-range-track {
+  height: 4px;
+  background: transparent;
+}
+
+.slider__input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--primary);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.slider__input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.slider__input:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 45%, transparent);
 }
 
 .results__filtered {

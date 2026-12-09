@@ -245,20 +245,37 @@ describe('App', () => {
     expect(searchCalls(fetchMock)).toHaveLength(1)
   })
 
-  it('filters by arrival time, total duration and price, and can clear them', async () => {
+  it('filters by departure and arrival time windows, total duration and price, and can clear them', async () => {
     const fetchMock = mockApi()
     render(<App />)
     const user = await fillAndSubmit('JFK', 'LAX')
     await screen.findAllByRole('article')
 
-    // Arrival: only the connection lands in the afternoon (13:30).
-    await user.selectOptions(screen.getByLabelText('Arrival time'), 'Afternoon (12:00 – 17:59)')
-    expect(screen.getAllByRole('article')).toHaveLength(1)
-    expect(screen.getByRole('article')).toHaveAccessibleName(/1 stop/)
-    expect(screen.getByText('Showing 1 of 3 itineraries')).toBeInTheDocument()
+    // Departure window 08:00 to 09:00 drops the 06:00 departure.
+    expect(within(screen.getByRole('group', { name: 'Departure time' })).getByText('Any time')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Earliest departure time'), { target: { value: '480' } })
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getByText('08:00 \u2013 09:00')).toBeInTheDocument()
+    expect(screen.getByText('Showing 2 of 3 itineraries')).toBeInTheDocument()
+
+    // The earliest handle cannot be dragged past the latest one.
+    fireEvent.change(screen.getByLabelText('Earliest departure time'), { target: { value: '540' } })
+    fireEvent.change(screen.getByLabelText('Latest departure time'), { target: { value: '480' } })
+    expect(screen.getByText('09:00 \u2013 09:00')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Clear filter' }))
     expect(screen.getAllByRole('article')).toHaveLength(3)
+
+    // Arrival window 12:00 to 14:00: only the connection lands then (13:30).
+    fireEvent.change(screen.getByLabelText('Earliest arrival time'), { target: { value: '720' } })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByRole('article')).toHaveAccessibleName(/1 stop/)
+    expect(screen.getByText('12:00 \u2013 14:00')).toBeInTheDocument()
+
+    // Moving the handle back to the end removes the window again.
+    fireEvent.change(screen.getByLabelText('Earliest arrival time'), { target: { value: '0' } })
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
 
     // Duration: up to 7h 30m drops the 21h 15m itinerary.
     fireEvent.change(screen.getByLabelText(/Total duration/), { target: { value: '450' } })
@@ -271,7 +288,7 @@ describe('App', () => {
     expect(screen.getByText('Showing 1 of 3 itineraries')).toBeInTheDocument()
 
     // Filters that exclude everything explain themselves and offer a way out.
-    await user.selectOptions(screen.getByLabelText('Arrival time'), 'Morning (06:00 – 11:59)')
+    fireEvent.change(screen.getByLabelText('Latest arrival time'), { target: { value: '720' } })
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'No itineraries match these filters' })).toBeInTheDocument()
 
@@ -281,17 +298,17 @@ describe('App', () => {
     expect(searchCalls(fetchMock)).toHaveLength(1)
   })
 
-  it('does not offer a time-of-day choice that no itinerary falls in', async () => {
+  it('sizes each time window to the times that occur in the results', async () => {
     mockApi()
     render(<App />)
     await fillAndSubmit('JFK', 'LAX')
     await screen.findAllByRole('article')
 
-    // All three fixtures depart in the morning, so a departure filter could not narrow anything.
-    expect(screen.queryByLabelText('Departure time')).not.toBeInTheDocument()
-    // Nothing arrives in the evening.
-    expect(within(screen.getByLabelText('Arrival time')).getByRole('option', { name: /Evening/ })).toBeDisabled()
-    expect(within(screen.getByLabelText('Arrival time')).getByRole('option', { name: /Afternoon/ })).toBeEnabled()
+    // Departures run 06:00 to 09:00; arrivals 00:15 to 13:30.
+    expect(screen.getByLabelText('Earliest departure time')).toHaveAttribute('min', '360')
+    expect(screen.getByLabelText('Latest departure time')).toHaveAttribute('max', '540')
+    expect(screen.getByLabelText('Earliest arrival time')).toHaveAttribute('min', '0')
+    expect(screen.getByLabelText('Latest arrival time')).toHaveAttribute('max', '840')
   })
 
   it('only offers filters and sorting that would change something', async () => {

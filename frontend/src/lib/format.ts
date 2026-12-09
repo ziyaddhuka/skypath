@@ -30,6 +30,13 @@ export function localTime(isoWithOffset: string): string {
   return isoWithOffset.slice(11, 16)
 }
 
+/** Minutes after local midnight -> "06:30". 1440 is shown as "24:00", the end of the day. */
+export function formatClock(minutesOfDay: number): string {
+  const hours = String(Math.floor(minutesOfDay / MINUTES_PER_HOUR)).padStart(2, '0')
+  const minutes = String(minutesOfDay % MINUTES_PER_HOUR).padStart(2, '0')
+  return `${hours}:${minutes}`
+}
+
 /** "2024-03-15T08:30:00-04:00" -> "2024-03-15" */
 export function localDate(isoWithOffset: string): string {
   return isoWithOffset.slice(0, 10)

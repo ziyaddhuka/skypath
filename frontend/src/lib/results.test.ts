@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DIRECT, ONE_STOP, OVERNIGHT } from '../test/fixtures'
-import { arrangeItineraries, countActiveFilters, countByStops, findHighlights, NO_FILTERS, sliderRange, timeOfDay, timesOfDayPresent } from './results'
+import { arrangeItineraries, countActiveFilters, countByStops, findHighlights, minutesOfDay, NO_FILTERS, sliderRange, timeWindowRange } from './results'
 import type { Filters } from './results'
 
 // DIRECT:    08:30 -> 11:45, 6h 15m,  $299, direct
@@ -24,23 +24,16 @@ describe('sorting', () => {
   })
 })
 
-describe('timeOfDay', () => {
-  it.each([
-    ['2024-03-15T00:00:00-04:00', 'early'],
-    ['2024-03-15T05:59:00-04:00', 'early'],
-    ['2024-03-15T06:00:00-04:00', 'morning'],
-    ['2024-03-15T11:59:00-04:00', 'morning'],
-    ['2024-03-15T12:00:00-04:00', 'afternoon'],
-    ['2024-03-15T17:59:00-04:00', 'afternoon'],
-    ['2024-03-15T18:00:00-04:00', 'evening'],
-    ['2024-03-15T23:59:00-04:00', 'evening'],
-  ])('%s is %s', (iso, expected) => {
-    expect(timeOfDay(iso)).toBe(expected)
+describe('minutesOfDay', () => {
+  it('counts minutes after local midnight', () => {
+    expect(minutesOfDay('2024-03-15T00:00:00-04:00')).toBe(0)
+    expect(minutesOfDay('2024-03-15T08:30:00-04:00')).toBe(510)
+    expect(minutesOfDay('2024-03-15T23:59:00-04:00')).toBe(1439)
   })
 
   it('uses the airport clock, not UTC or the browser clock', () => {
-    // 09:00 in Sydney is 22:00 UTC the previous day; it is still a morning departure.
-    expect(timeOfDay('2024-03-15T09:00:00+11:00')).toBe('morning')
+    // 09:00 in Sydney is 22:00 UTC the previous day; on the departure board it is 09:00.
+    expect(minutesOfDay('2024-03-15T09:00:00+11:00')).toBe(540)
   })
 })
 
@@ -55,15 +48,18 @@ describe('filtering', () => {
     expect(filtered({ stops: 2 })).toEqual([])
   })
 
-  it('filters by departure time of day', () => {
-    expect(filtered({ departure: 'morning' })).toEqual(['SP101', 'SP110-SP120', 'SP105'])
-    expect(filtered({ departure: 'evening' })).toEqual([])
+  it('filters by departure time window, both ends inclusive', () => {
+    expect(filtered({ departure: { from: 8 * 60, to: 9 * 60 } })).toEqual(['SP101', 'SP110-SP120'])
+    expect(filtered({ departure: { from: 510, to: 510 } })).toEqual(['SP101'])
+    expect(filtered({ departure: { from: 6 * 60, to: 8 * 60 } })).toEqual(['SP105'])
+    expect(filtered({ departure: { from: 18 * 60, to: 24 * 60 } })).toEqual([])
   })
 
-  it('filters by arrival time of day', () => {
-    expect(filtered({ arrival: 'morning' })).toEqual(['SP101'])
-    expect(filtered({ arrival: 'afternoon' })).toEqual(['SP110-SP120'])
-    expect(filtered({ arrival: 'early' })).toEqual(['SP105'])
+  it('filters by arrival time window on the arrival airport clock', () => {
+    expect(filtered({ arrival: { from: 11 * 60, to: 12 * 60 } })).toEqual(['SP101'])
+    expect(filtered({ arrival: { from: 12 * 60, to: 14 * 60 } })).toEqual(['SP110-SP120'])
+    // Lands at 00:15 the next day: the window is about the clock time, whatever the date.
+    expect(filtered({ arrival: { from: 0, to: 60 } })).toEqual(['SP105'])
   })
 
   it('filters by maximum total duration, inclusive', () => {
@@ -78,12 +74,14 @@ describe('filtering', () => {
 
   it('combines filters: an itinerary must pass all of them', () => {
     expect(filtered({ stops: 0, maxPrice: 300 })).toEqual(['SP101'])
-    expect(filtered({ stops: 1, arrival: 'morning' })).toEqual([])
+    expect(filtered({ stops: 1, arrival: { from: 6 * 60, to: 12 * 60 } })).toEqual([])
+    expect(filtered({ departure: { from: 8 * 60, to: 10 * 60 }, arrival: { from: 13 * 60, to: 14 * 60 } })).toEqual(['SP110-SP120'])
   })
 
   it('counts the filters in use', () => {
     expect(countActiveFilters(NO_FILTERS)).toBe(0)
     expect(countActiveFilters({ ...NO_FILTERS, stops: 0, maxPrice: 300 })).toBe(2)
+    expect(countActiveFilters({ ...NO_FILTERS, departure: { from: 0, to: 60 } })).toBe(1)
   })
 })
 
@@ -92,9 +90,16 @@ describe('what the filters can offer', () => {
     expect(countByStops(ALL)).toEqual({ 0: 2, 1: 1 })
   })
 
-  it('finds the times of day that occur', () => {
-    expect(timesOfDayPresent(ALL, 'departure')).toEqual(new Set(['morning']))
-    expect(timesOfDayPresent(ALL, 'arrival')).toEqual(new Set(['morning', 'afternoon', 'early']))
+  it('sizes a time window to the whole hours around the times that occur', () => {
+    // Departures 06:00, 08:30, 09:00; arrivals 00:15, 11:45, 13:30.
+    expect(timeWindowRange(ALL, 'departure', 30)).toEqual({ min: 6 * 60, max: 9 * 60, step: 30 })
+    expect(timeWindowRange(ALL, 'arrival', 30)).toEqual({ min: 0, max: 14 * 60, step: 30 })
+  })
+
+  it('offers no time window when every itinerary has the same time', () => {
+    expect(timeWindowRange([DIRECT], 'departure', 30)).toBeNull()
+    expect(timeWindowRange([DIRECT, { ...ONE_STOP, departureTime: DIRECT.departureTime }], 'departure', 30)).toBeNull()
+    expect(timeWindowRange([], 'departure', 30)).toBeNull()
   })
 
   it('builds a slider range that can keep the smallest value and release everything', () => {
