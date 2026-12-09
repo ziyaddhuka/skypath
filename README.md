@@ -46,7 +46,7 @@ cd frontend && npm install && npm run dev
 
 ```bash
 cd backend && ./mvnw test        # 52 tests
-cd frontend && npm test          # 54 tests
+cd frontend && npm test          # 55 tests
 ```
 
 ## The six scenarios from the brief
@@ -114,10 +114,10 @@ Errors use RFC 9457 problem details, with every problem reported at once:
 {
   "status": 400,
   "title": "Invalid search request",
-  "detail": "We don't have an airport with the code XXX.",
+  "detail": "Unknown airport code XXX.",
   "code": "VALIDATION_ERROR",
   "errors": [
-    { "field": "origin", "code": "UNKNOWN_AIRPORT", "message": "We don't have an airport with the code XXX." }
+    { "field": "origin", "code": "UNKNOWN_AIRPORT", "message": "Unknown airport code XXX." }
   ]
 }
 ```
@@ -289,7 +289,7 @@ minimum connection times are exactly the kind of value that changes without a co
 - `FlightSearchControllerTest`, `ScheduleControllerTest`: the HTTP contract, end to end against
   the real dataset, including the six scenarios from the brief.
 
-**Frontend (54 tests)**
+**Frontend (55 tests)**
 
 - Unit tests for formatting (local times, calendar-day offsets across the date line),
   validation, sorting and airport matching.

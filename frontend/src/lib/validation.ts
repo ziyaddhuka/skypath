@@ -24,7 +24,7 @@ function airportError(label: string, code: string, airports: Airport[] | null): 
   if (!IATA_CODE.test(code)) return `${label} must be a 3-letter airport code, for example JFK.`
   // Only checked when the airport list has loaded; otherwise the server is the judge.
   if (airports && !airports.some((airport) => airport.code === code)) {
-    return `We don't have an airport with the code ${code}.`
+    return `Unknown airport code ${code}.`
   }
   return undefined
 }

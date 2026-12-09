@@ -207,10 +207,13 @@ export default function App() {
       case 'error': {
         const { error, params } = state
         if (error.kind === 'validation') {
+          // Normally each problem is already shown next to its field, and repeating it here would
+          // only add noise. This message is for a rejection we cannot attach to a field.
           const shownOnFields = error.fieldErrors.some((fieldError) => isSearchField(fieldError.field))
+          if (shownOnFields) return null
           return (
             <Message tone="neutral" title="Check your search">
-              <p>{shownOnFields ? 'Fix the highlighted fields above and search again.' : error.message}</p>
+              <p>{error.message}</p>
             </Message>
           )
         }

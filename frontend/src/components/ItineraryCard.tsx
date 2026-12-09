@@ -109,7 +109,15 @@ function SegmentRow({ segment, tripStartIso, onlySegment }: { segment: Segment; 
           {segment.destination.city} <abbr title={segment.destination.name}>{segment.destination.code}</abbr>
         </span>
       </div>
-      <div className="leg__meta">{details.filter(Boolean).join(' · ')}</div>
+      <div className="leg__meta">
+        {details.filter(Boolean).map((detail, index, shown) => (
+          // Each item keeps its separator, so a wrapped line never starts with a stray dot.
+          <span key={index} className="leg__detail">
+            {detail}
+            {index < shown.length - 1 && ' · '}
+          </span>
+        ))}
+      </div>
     </li>
   )
 }
@@ -122,10 +130,8 @@ function LayoverRow({ layover }: { layover: Layover }) {
       <span>
         in {layover.airport.city} ({layover.airport.code})
       </span>
-      <span className="layover__type">
-        {layover.type === 'DOMESTIC' ? 'Domestic' : 'International'} connection · minimum {formatDuration(layover.minimumMinutes)}
-      </span>
-      {tight && <span className="badge badge--warning">Tight connection</span>}
+      <span className="layover__type">{layover.type === 'DOMESTIC' ? 'Domestic' : 'International'} connection</span>
+      {tight && <span className="badge badge--warning">Tight · minimum is {formatDuration(layover.minimumMinutes)}</span>}
     </li>
   )
 }

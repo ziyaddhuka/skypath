@@ -63,7 +63,7 @@ public class SearchCriteriaValidator {
 		Airport airport = flightRepository.findAirport(code).orElse(null);
 		if (airport == null) {
 			violations.add(new FieldViolation(field, "UNKNOWN_AIRPORT",
-					"We don't have an airport with the code " + code + "."));
+					"Unknown airport code " + code + "."));
 		}
 		return airport;
 	}

@@ -236,6 +236,8 @@ select {
 }
 
 .search-button {
+  /* Wide enough for "Searching…", so the form does not reflow when the label changes. */
+  min-width: 9.5rem;
   padding: 0 22px;
   background: var(--primary);
   border: 1px solid var(--primary);
@@ -418,7 +420,8 @@ select {
 
 .card__summary {
   display: grid;
-  grid-template-columns: auto minmax(120px, 1fr) auto minmax(130px, auto);
+  /* Fixed time and price columns, so every card's columns line up with the ones above and below. */
+  grid-template-columns: 6.5rem minmax(120px, 1fr) 6.5rem 9rem;
   align-items: center;
   gap: 20px;
   padding: 18px 20px;
@@ -491,6 +494,7 @@ select {
 
 .card__stops {
   color: var(--text-muted);
+  text-wrap: balance;
 }
 
 .card__price {
@@ -509,6 +513,8 @@ select {
 .card__badges {
   display: flex;
   gap: 6px;
+  /* Reserved even when empty, so the price sits at the same height on every card. */
+  min-height: 1.375rem;
 }
 
 .badge {
@@ -543,7 +549,8 @@ select {
 
 .leg {
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr) auto;
+  /* Wide enough for two times that both carry a day marker: 22:00+1 → 02:00+2 */
+  grid-template-columns: 10.5rem minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 4px 16px;
   padding-top: 10px;
@@ -572,6 +579,11 @@ select {
   text-align: right;
 }
 
+.leg__detail {
+  display: inline-block;
+  white-space: pre;
+}
+
 .layover {
   display: flex;
   flex-wrap: wrap;
@@ -589,8 +601,12 @@ select {
   font-weight: 600;
 }
 
-.layover__type::before {
-  content: '· ';
+.layover__type {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .layover--tight {
@@ -620,6 +636,11 @@ select {
   max-width: 60ch;
   margin: 6px auto 0;
   color: var(--text-muted);
+  text-wrap: balance;
+}
+
+.message__body p + p {
+  margin-top: 4px;
 }
 
 .message__body .examples {
@@ -704,6 +725,11 @@ select {
 
   .card__summary {
     grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px 14px;
+  }
+
+  .card__badges {
+    min-height: 0;
   }
 
   .card__price {
@@ -729,10 +755,19 @@ select {
     grid-template-columns: 1fr;
   }
 
+  /* Stacked fields: a small round button between them, with the arrows turned to point up/down. */
   .swap-button {
-    margin-top: 0;
-    width: 100%;
-    height: 36px;
+    justify-self: center;
+    margin-top: -2px;
+    margin-bottom: -6px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+  }
+
+  .swap-button span {
+    display: inline-block;
+    transform: rotate(90deg);
   }
 
   .combobox__list {

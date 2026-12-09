@@ -70,12 +70,12 @@ describe('App', () => {
     const card = within(connection)
     expect(card.getByText('7h 30m')).toBeInTheDocument()
     expect(card.getByText('$214.00')).toBeInTheDocument()
-    expect(card.getByText(/SP110 · SkyPath Airways · A320 · 2h 30m · \$99\.00/)).toBeInTheDocument()
-    expect(card.getByText(/SP120/)).toBeInTheDocument()
+    expect(connection).toHaveTextContent('SP110 · SkyPath Airways · A320 · 2h 30m · $99.00')
+    expect(connection).toHaveTextContent('SP120 · SkyPath Airways · A320 · 4h 15m · $115.00')
     expect(card.getByText('45m layover')).toBeInTheDocument()
     expect(card.getByText('in Chicago (ORD)')).toBeInTheDocument()
-    expect(card.getByText(/Domestic connection · minimum 45m/)).toBeInTheDocument()
-    expect(card.getByText('Tight connection')).toBeInTheDocument()
+    expect(card.getByText('Domestic connection')).toBeInTheDocument()
+    expect(card.getByText('Tight · minimum is 45m')).toBeInTheDocument()
     expect(card.getByText('Cheapest')).toBeInTheDocument()
   })
 
@@ -99,19 +99,20 @@ describe('App', () => {
     await fillAndSubmit('JFK', 'LAX')
 
     // Direct: each figure appears once, in the summary; the row below only names the flight.
-    const direct = within(await screen.findByRole('article', { name: /6h 15m/ }))
+    const directCard = await screen.findByRole('article', { name: /6h 15m/ })
+    const direct = within(directCard)
     expect(direct.getAllByText('08:30')).toHaveLength(1)
     expect(direct.getAllByText('11:45')).toHaveLength(1)
     expect(direct.getAllByText(/6h 15m/)).toHaveLength(1)
     expect(direct.getAllByText(/\$299\.00/)).toHaveLength(1)
-    expect(direct.getByText('SP101 · SkyPath Airways · A320')).toBeInTheDocument()
-    expect(direct.getByText('New York')).toBeInTheDocument()
+    expect(directCard).toHaveTextContent('New York JFK')
+    expect(directCard).toHaveTextContent('Los Angeles LAX')
+    expect(directCard).toHaveTextContent(/SP101 · SkyPath Airways · A320$/)
 
     // Connection: every leg keeps its own times, duration and price.
     const connection = within(screen.getByRole('article', { name: /1 stop/ }))
     expect(connection.getByText('10:30')).toBeInTheDocument()
     expect(connection.getByText('11:15')).toBeInTheDocument()
-    expect(connection.getByText(/SP120 · SkyPath Airways · A320 · 4h 15m · \$115\.00/)).toBeInTheDocument()
   })
 
   it('validates the form before calling the API', async () => {
@@ -135,7 +136,7 @@ describe('App', () => {
     render(<App />)
     const user = await fillAndSubmit('XXX', 'LAX')
 
-    expect(screen.getByText("We don't have an airport with the code XXX.")).toBeInTheDocument()
+    expect(screen.getByText('Unknown airport code XXX.')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('From'))
     await user.type(screen.getByLabelText('From'), 'LAX')
@@ -179,9 +180,9 @@ describe('App', () => {
     const problem = {
       status: 400,
       title: 'Invalid search request',
-      detail: "We don't have an airport with the code XXX.",
+      detail: 'Unknown airport code XXX.',
       code: 'VALIDATION_ERROR',
-      errors: [{ field: 'origin', code: 'UNKNOWN_AIRPORT', message: "We don't have an airport with the code XXX." }],
+      errors: [{ field: 'origin', code: 'UNKNOWN_AIRPORT', message: 'Unknown airport code XXX.' }],
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost')
@@ -193,9 +194,11 @@ describe('App', () => {
     render(<App />)
     await fillAndSubmit('XXX', 'LAX')
 
-    expect(await screen.findByText("We don't have an airport with the code XXX.")).toBeInTheDocument()
+    expect(await screen.findByText('Unknown airport code XXX.')).toBeInTheDocument()
     expect(screen.getByLabelText('From')).toBeInvalid()
-    expect(screen.getByRole('heading', { name: 'Check your search' })).toBeInTheDocument()
+    // The problem is shown once, on the field; it is not repeated in the results area.
+    expect(screen.getAllByText('Unknown airport code XXX.')).toHaveLength(1)
+    expect(screen.queryByRole('heading', { name: 'Check your search' })).not.toBeInTheDocument()
   })
 
   it('shows a server failure with a retry that works', async () => {
@@ -240,6 +243,29 @@ describe('App', () => {
     await user.selectOptions(screen.getByLabelText('Sort by'), 'Lowest price')
     expect(screen.getAllByRole('article')[0]).toHaveAccessibleName(/\$214\.00/)
     expect(searchCalls(fetchMock)).toHaveLength(1)
+  })
+
+  it('only offers filters and sorting that would change something', async () => {
+    // Every result is direct: a stops filter has nothing to narrow.
+    mockApi(() => json(searchResponse([DIRECT, OVERNIGHT])))
+    const { unmount } = render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+    await screen.findAllByRole('article')
+
+    expect(screen.queryByRole('group', { name: 'Filter by number of stops' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Sort by')).toBeInTheDocument()
+    unmount()
+
+    // A single result: nothing to sort, and "Fastest"/"Cheapest" would be meaningless.
+    window.history.replaceState(null, '', '/')
+    mockApi(() => json(searchResponse([DIRECT])))
+    render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+    await screen.findByRole('article')
+
+    expect(screen.queryByLabelText('Sort by')).not.toBeInTheDocument()
+    expect(screen.queryByText('Fastest')).not.toBeInTheDocument()
+    expect(screen.queryByText('Cheapest')).not.toBeInTheDocument()
   })
 
   it('puts the search in the URL and runs a search found in the URL', async () => {
