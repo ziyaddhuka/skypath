@@ -1,0 +1,9 @@
+.git
+.claude
+instructions.md
+**/node_modules
+**/dist
+**/target
+**/.idea
+**/.vscode
+**/.DS_Store
