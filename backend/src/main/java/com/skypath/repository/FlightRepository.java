@@ -12,6 +12,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -19,6 +20,7 @@ import java.util.OptionalInt;
 import com.skypath.config.SkypathProperties;
 import com.skypath.exception.InvalidDatasetException;
 import com.skypath.model.Airport;
+import com.skypath.model.City;
 import com.skypath.model.Flight;
 import com.skypath.model.SkippedRecord;
 import org.slf4j.Logger;
@@ -70,18 +72,26 @@ public class FlightRepository {
 
 	private final List<SkippedRecord> skippedRecords;
 
+	private final Map<String, City> citiesByCode;
+
 	/** Used by Spring: reads the dataset from the configured location. */
 	@Autowired
 	public FlightRepository(SkypathProperties properties, FlightDataParser parser) {
-		this(load(properties.dataLocation(), parser));
+		this(load(properties.dataLocation(), parser), properties.cities());
 	}
 
 	/** Builds the index from already-validated data; used directly by unit tests. */
 	public FlightRepository(Collection<Airport> airports, Collection<Flight> flights) {
-		this(new FlightDataset(List.copyOf(airports), List.copyOf(flights), List.of()));
+		this(airports, flights, List.of());
 	}
 
-	private FlightRepository(FlightDataset dataset) {
+	/** As above, with cities that can be searched as a whole. */
+	public FlightRepository(Collection<Airport> airports, Collection<Flight> flights,
+			List<SkypathProperties.CityDefinition> cityDefinitions) {
+		this(new FlightDataset(List.copyOf(airports), List.copyOf(flights), List.of()), cityDefinitions);
+	}
+
+	private FlightRepository(FlightDataset dataset, List<SkypathProperties.CityDefinition> cityDefinitions) {
 		Collection<Airport> airports = dataset.airports();
 		Collection<Flight> flights = dataset.flights();
 		this.skippedRecords = dataset.skipped();
@@ -89,6 +99,7 @@ public class FlightRepository {
 		airports.forEach(airport -> byCode.put(airport.code(), airport));
 		this.airportsByCode = Map.copyOf(byCode);
 		this.orderedAirports = List.copyOf(byCode.values());
+		this.citiesByCode = buildCities(cityDefinitions, this.orderedAirports);
 
 		Map<String, List<Flight>> departures = new HashMap<>();
 		for (Flight flight : flights) {
@@ -131,8 +142,48 @@ public class FlightRepository {
 		return dataset;
 	}
 
+	/**
+	 * Resolves each configured city to the airports the dataset places in it. A definition that
+	 * cannot be used is logged and left out; the rest of the application is unaffected.
+	 */
+	private static Map<String, City> buildCities(List<SkypathProperties.CityDefinition> definitions,
+			List<Airport> airports) {
+		Map<String, City> cities = new LinkedHashMap<>();
+		for (SkypathProperties.CityDefinition definition : definitions) {
+			if (definition.code() == null || definition.name() == null || definition.country() == null) {
+				log.warn("Ignoring city definition {}: code, name and country are all required", definition);
+				continue;
+			}
+			String code = definition.code().trim().toUpperCase(Locale.ROOT);
+			List<Airport> members = airports.stream()
+				.filter(airport -> airport.city().equalsIgnoreCase(definition.name().trim())
+						&& airport.country().equalsIgnoreCase(definition.country().trim()))
+				.toList();
+			boolean clashesWithAirport = airports.stream().anyMatch(airport -> airport.code().equals(code));
+			if (members.isEmpty()) {
+				log.warn("Ignoring city {} ({}): the dataset has no airports there", code, definition.name());
+			}
+			else if (clashesWithAirport || cities.containsKey(code)) {
+				log.warn("Ignoring city {} ({}): the code is already in use", code, definition.name());
+			}
+			else {
+				cities.put(code, new City(code, members.getFirst().city(), members.getFirst().country(), members));
+			}
+		}
+		return Map.copyOf(cities);
+	}
+
 	public Optional<Airport> findAirport(String code) {
 		return Optional.ofNullable(airportsByCode.get(code));
+	}
+
+	public Optional<City> findCity(String code) {
+		return Optional.ofNullable(citiesByCode.get(code));
+	}
+
+	/** Cities that can be searched as a whole, ordered by name. */
+	public List<City> cities() {
+		return citiesByCode.values().stream().sorted(Comparator.comparing(City::name)).toList();
 	}
 
 	/** All airports, in dataset order. */

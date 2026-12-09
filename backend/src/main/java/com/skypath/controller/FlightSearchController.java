@@ -30,6 +30,9 @@ public class FlightSearchController {
 	/**
 	 * {@code GET /api/search?origin=JFK&destination=LAX&date=2024-03-15}
 	 *
+	 * <p>{@code origin} and {@code destination} each take an airport code or a city code
+	 * ({@code NYC} for every New York airport).
+	 *
 	 * <p>The parameters are declared optional so that a missing one is reported by our validator,
 	 * in the same format and alongside any other problems, rather than by the framework.
 	 */
@@ -37,7 +40,8 @@ public class FlightSearchController {
 	public SearchResponse search(@RequestParam(required = false) String origin,
 			@RequestParam(required = false) String destination, @RequestParam(required = false) String date) {
 		SearchCriteria criteria = validator.validate(origin, destination, date);
-		List<Itinerary> itineraries = searchService.search(criteria.origin(), criteria.destination(), criteria.date());
+		List<Itinerary> itineraries = searchService.search(criteria.origin().airports(),
+				criteria.destination().airports(), criteria.date());
 		return SearchResponse.from(criteria, itineraries);
 	}
 }

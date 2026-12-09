@@ -275,6 +275,79 @@ class ItinerarySearchServiceTest {
 	}
 
 	@Nested
+	class CitySearch {
+
+		private List<Itinerary> search(List<String> origins, List<String> destinations) {
+			return schedule.searchService()
+				.search(origins.stream().map(schedule::airport).toList(),
+						destinations.stream().map(schedule::airport).toList(), MARCH_15);
+		}
+
+		@Test
+		void startsFromAnyOriginAirportAndEndsAtAnyDestinationAirport() {
+			schedule.flight("FROM-JFK", "JFK", "LAX", "2024-03-15T08:00:00", "2024-03-15T11:00:00")
+				.flight("FROM-LGA", "LGA", "SEA", "2024-03-15T09:00:00", "2024-03-15T12:30:00")
+				.flight("ELSEWHERE", "BOS", "LAX", "2024-03-15T08:00:00", "2024-03-15T11:30:00");
+
+			assertThat(routes(search(List.of("JFK", "LGA"), List.of("LAX", "SEA"))))
+				.containsExactlyInAnyOrder(List.of("FROM-JFK"), List.of("FROM-LGA"));
+		}
+
+		@Test
+		void sortsItinerariesFromDifferentAirportsTogetherByDuration() {
+			schedule.flight("SLOW", "JFK", "LAX", "2024-03-15T08:00:00", "2024-03-15T13:00:00")
+				.flight("FAST", "LGA", "LAX", "2024-03-15T10:00:00", "2024-03-15T13:00:00");
+
+			assertThat(routes(search(List.of("JFK", "LGA"), List.of("LAX")))).containsExactly(List.of("FAST"),
+					List.of("SLOW"));
+		}
+
+		@Test
+		void doesNotHopBetweenOriginAirports() {
+			// JFK -> LGA would only move the passenger around their own city.
+			schedule.flight("HOP", "JFK", "LGA", "2024-03-15T06:00:00", "2024-03-15T06:40:00")
+				.flight("OUT", "LGA", "LAX", "2024-03-15T08:00:00", "2024-03-15T11:00:00")
+				.flight("VIA", "JFK", "ORD", "2024-03-15T06:00:00", "2024-03-15T07:30:00")
+				.flight("BACK", "ORD", "LGA", "2024-03-15T08:30:00", "2024-03-15T11:30:00");
+
+			assertThat(routes(search(List.of("JFK", "LGA"), List.of("LAX")))).containsExactly(List.of("OUT"));
+		}
+
+		@Test
+		void stopsAtTheFirstDestinationAirportReached() {
+			schedule.flight("IN", "BOS", "JFK", "2024-03-15T06:00:00", "2024-03-15T07:00:00")
+				.flight("ON", "JFK", "LGA", "2024-03-15T08:00:00", "2024-03-15T08:40:00");
+
+			assertThat(routes(search(List.of("BOS"), List.of("JFK", "LGA")))).containsExactly(List.of("IN"));
+		}
+
+		@Test
+		void stillRefusesToChangeAirportsWithinTheCity() {
+			// Arrives at JFK, onward flight leaves from LGA: both are "New York", but not a connection.
+			schedule.flight("IN", "BOS", "JFK", "2024-03-15T06:00:00", "2024-03-15T07:00:00")
+				.flight("OUT", "LGA", "LAX", "2024-03-15T09:00:00", "2024-03-15T12:00:00");
+
+			assertThat(search(List.of("BOS"), List.of("LAX"))).isEmpty();
+		}
+
+		@Test
+		void returnsNothingWhenTheTwoEndsShareAnAirport() {
+			schedule.flight("A", "JFK", "LAX", "2024-03-15T08:00:00", "2024-03-15T11:00:00");
+
+			assertThat(search(List.of("JFK", "LGA"), List.of("LGA", "LAX"))).isEmpty();
+		}
+
+		@Test
+		void matchesEachOriginAirportsOwnLocalDate() {
+			// Same instant, different calendars: 23:30 on the 15th in Chicago is 00:30 on the 16th in New York.
+			schedule.flight("ORD-15TH", "ORD", "LAX", "2024-03-15T23:30:00", "2024-03-16T01:45:00")
+				.flight("JFK-16TH", "JFK", "LAX", "2024-03-16T00:30:00", "2024-03-16T03:45:00");
+
+			assertThat(routes(search(List.of("ORD", "JFK"), List.of("LAX")))).containsExactly(List.of("ORD-15TH"));
+		}
+	}
+
+	@Nested
 	class Ordering {
 
 		@Test

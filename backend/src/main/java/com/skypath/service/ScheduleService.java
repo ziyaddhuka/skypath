@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.skypath.dto.DatasetSummaryResponse;
 import com.skypath.model.Airport;
+import com.skypath.model.City;
 import com.skypath.repository.FlightRepository;
 
 import org.springframework.stereotype.Service;
@@ -20,6 +21,10 @@ public class ScheduleService {
 
 	public List<Airport> airports() {
 		return flightRepository.airports();
+	}
+
+	public List<City> cities() {
+		return flightRepository.cities();
 	}
 
 	public DatasetSummaryResponse summary() {

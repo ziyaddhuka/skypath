@@ -28,6 +28,22 @@ class ScheduleControllerTest {
 	}
 
 	@Test
+	void listsSearchableCitiesWithTheirAirports() {
+		MvcTestResult result = mvc.get().uri("/api/cities").exchange();
+
+		assertThat(result).hasStatusOk();
+		assertThat(result).bodyJson()
+			.extractingPath("$[*].code")
+			.asArray()
+			.containsExactly("CHI", "LON", "NYC", "PAR", "TYO", "YTO");
+		assertThat(result).bodyJson()
+			.extractingPath("$[?(@.code == 'NYC')].airports[*]")
+			.asArray()
+			.containsExactly("JFK", "LGA", "EWR");
+		assertThat(result).bodyJson().extractingPath("$[?(@.code == 'TYO')].name").asArray().containsExactly("Tokyo");
+	}
+
+	@Test
 	void summarisesTheLoadedDatasetIncludingSkippedRecords() {
 		MvcTestResult result = mvc.get().uri("/api/dataset").exchange();
 

@@ -106,7 +106,7 @@ class FlightSearchControllerTest {
 			assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
 			assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION_ERROR");
 			assertThat(result).bodyJson().extractingPath("$.errors[0].field").isEqualTo("destination");
-			assertThat(result).bodyJson().extractingPath("$.errors[0].code").isEqualTo("SAME_AIRPORT");
+			assertThat(result).bodyJson().extractingPath("$.errors[0].code").isEqualTo("SAME_LOCATION");
 		}
 
 		@Test
@@ -115,7 +115,7 @@ class FlightSearchControllerTest {
 
 			assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
 			assertThat(result).bodyJson().extractingPath("$.errors[0].field").isEqualTo("origin");
-			assertThat(result).bodyJson().extractingPath("$.errors[0].code").isEqualTo("UNKNOWN_AIRPORT");
+			assertThat(result).bodyJson().extractingPath("$.errors[0].code").isEqualTo("UNKNOWN_LOCATION");
 			assertThat(result).bodyJson().extractingPath("$.errors[0].message").asString().contains("XXX");
 		}
 
@@ -208,6 +208,87 @@ class FlightSearchControllerTest {
 			assertThat(result).hasStatusOk();
 			assertThat(result).bodyJson().extractingPath("$.count").isEqualTo(0);
 			assertThat(result).bodyJson().extractingPath("$.itineraries").asArray().isEmpty();
+		}
+	}
+
+	@Nested
+	class CitySearch {
+
+		@Test
+		void cityCodeSearchesEveryAirportInTheCity() {
+			MvcTestResult result = search("NYC", "LAX", "2024-03-15");
+
+			assertThat(result).hasStatusOk();
+			assertThat(result).bodyJson().extractingPath("$.origin.type").isEqualTo("CITY");
+			assertThat(result).bodyJson().extractingPath("$.origin.code").isEqualTo("NYC");
+			assertThat(result).bodyJson().extractingPath("$.origin.city").isEqualTo("New York");
+			assertThat(result).bodyJson().extractingPath("$.origin.airports").asArray().containsExactly("JFK", "LGA", "EWR");
+			assertThat(result).bodyJson().extractingPath("$.destination.type").isEqualTo("AIRPORT");
+			// Direct flights to LAX leave from both JFK and EWR.
+			assertThat(result).bodyJson()
+				.extractingPath("$.itineraries[?(@.stops == 0)].segments[0].origin.code")
+				.asArray()
+				.contains("JFK", "EWR");
+			assertThat(result).bodyJson()
+				.extractingPath("$.itineraries[*].segments[0].origin.code")
+				.asArray()
+				.isSubsetOf("JFK", "LGA", "EWR");
+			assertThat(result).bodyJson()
+				.extractingPath("$.itineraries[*].totalDurationMinutes")
+				.asInstanceOf(list(Integer.class))
+				.isSorted();
+		}
+
+		@Test
+		void cityToCitySearchEndsAtAnyAirportOfTheDestinationCity() {
+			MvcTestResult result = search("NYC", "TYO", "2024-03-15");
+
+			assertThat(result).hasStatusOk();
+			assertThat(result).bodyJson().extractingPath("$.destination.airports").asArray().containsExactly("NRT", "HND");
+			assertThat(result).bodyJson().extractingPath("$.count").asNumber().isNotEqualTo(0);
+		}
+
+		@Test
+		void connectionsNeverChangeAirportsEvenWithinTheSearchedCity() {
+			MvcTestResult result = search("LAX", "TYO", "2024-03-15");
+
+			assertThat(result).hasStatusOk();
+			// The trip ends at the first Tokyo airport reached: no NRT -> HND hop tacked on.
+			assertThat(result).bodyJson()
+				.extractingPath("$.itineraries[*].layovers[*].airport.code")
+				.asArray()
+				.doesNotContain("NRT", "HND");
+		}
+
+		@Test
+		void cityCodeForASingleAirportCityGivesTheSameItinerariesAsTheAirport() {
+			MvcTestResult byCity = search("JFK", "LON", "2024-03-15");
+			MvcTestResult byAirport = search("JFK", "LHR", "2024-03-15");
+
+			assertThat(byCity).hasStatusOk();
+			assertThat(byCity).bodyJson().extractingPath("$.destination.type").isEqualTo("CITY");
+			String[] expected = { "SP401", "SP400", "SP702-SP721", "SP701-SP720" };
+			assertThat(byAirport).bodyJson().extractingPath("$.itineraries[*].id").asArray().containsExactly(expected);
+			assertThat(byCity).bodyJson().extractingPath("$.itineraries[*].id").asArray().containsExactly(expected);
+		}
+
+		@Test
+		void aCityAndOneOfItsOwnAirportsIsAValidationError() {
+			for (String[] pair : new String[][] { { "NYC", "JFK" }, { "LGA", "NYC" }, { "NYC", "NYC" } }) {
+				MvcTestResult result = search(pair[0], pair[1], "2024-03-15");
+
+				assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+				assertThat(result).bodyJson().extractingPath("$.errors[0].code").isEqualTo("SAME_LOCATION");
+			}
+		}
+
+		@Test
+		void twoDifferentAirportsInOneCityAreStillAValidSearch() {
+			// Asking for NRT to HND by airport is explicit, so it is allowed.
+			MvcTestResult result = search("NRT", "HND", "2024-03-15");
+
+			assertThat(result).hasStatusOk();
+			assertThat(result).bodyJson().extractingPath("$.itineraries[*].id").asArray().contains("SP530");
 		}
 	}
 

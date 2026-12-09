@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -67,27 +68,71 @@ class RealDatasetSearchTest {
 		assertThat(itinerariesChecked).isGreaterThan(1000);
 	}
 
+	@Test
+	void matchesBruteForceEnumerationForCitySearches() {
+		List<Airport> newYork = airports("JFK", "LGA", "EWR");
+		List<Airport> tokyo = airports("NRT", "HND");
+		List<List<Airport>> ends = List.of(newYork, tokyo, airports("LAX"), airports("LHR"), airports("SFO"),
+				airports("SYD"));
+		LocalDate date = LocalDate.of(2024, 3, 15);
+		int itinerariesChecked = 0;
+		for (List<Airport> origins : ends) {
+			for (List<Airport> destinations : ends) {
+				if (origins == destinations) {
+					continue;
+				}
+				Set<String> expected = bruteForce(origins, destinations, date);
+				List<Itinerary> actual = service.search(origins, destinations, date);
+
+				Set<String> actualIds = new TreeSet<>(actual.stream().map(RealDatasetSearchTest::id).toList());
+				assertThat(actualIds).as("%s -> %s", origins, destinations).isEqualTo(expected);
+				assertThat(actual).as("no duplicates").hasSameSizeAs(expected);
+				assertThat(actual).extracting(Itinerary::totalDuration).isSorted();
+				itinerariesChecked += actual.size();
+			}
+		}
+		assertThat(itinerariesChecked).isGreaterThan(100);
+	}
+
+	private static List<Airport> airports(String... codes) {
+		return Arrays.stream(codes)
+			.map(code -> dataset.airports().stream().filter(airport -> airport.code().equals(code)).findFirst().orElseThrow())
+			.toList();
+	}
+
 	private static Set<String> bruteForce(Airport origin, Airport destination, LocalDate date) {
+		return bruteForce(List.of(origin), List.of(destination), date);
+	}
+
+	/**
+	 * Every chain of one to three flights from any origin to any destination. Besides the
+	 * connection rules, a chain may not stop at an origin or destination airport on the way, nor
+	 * return to an airport it has been to.
+	 */
+	private static Set<String> bruteForce(List<Airport> origins, List<Airport> destinations, LocalDate date) {
 		Set<String> found = new TreeSet<>();
 		List<Flight> all = dataset.flights();
 		for (Flight a : all) {
-			if (!a.origin().equals(origin) || !a.departure().toLocalDate().equals(date)) {
+			if (!origins.contains(a.origin()) || !a.departure().toLocalDate().equals(date)) {
 				continue;
 			}
-			if (a.destination().equals(destination)) {
+			if (destinations.contains(a.destination())) {
 				found.add(a.flightNumber());
 				continue;
 			}
+			if (origins.contains(a.destination())) {
+				continue;
+			}
 			for (Flight b : all) {
-				if (!connects(a, b) || b.destination().equals(origin)) {
+				if (!connects(a, b) || origins.contains(b.destination())) {
 					continue;
 				}
-				if (b.destination().equals(destination)) {
+				if (destinations.contains(b.destination())) {
 					found.add(a.flightNumber() + "-" + b.flightNumber());
 					continue;
 				}
 				for (Flight c : all) {
-					if (connects(b, c) && c.destination().equals(destination)) {
+					if (connects(b, c) && destinations.contains(c.destination())) {
 						found.add(a.flightNumber() + "-" + b.flightNumber() + "-" + c.flightNumber());
 					}
 				}

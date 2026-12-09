@@ -12,6 +12,17 @@ skypath:
     max-layover: 6h
     max-stops: 2
 
+  # Cities that can be searched as a whole. The dataset names each airport's city but carries no
+  # city codes, so the standard metropolitan codes are listed here. A city's airports are found
+  # in the dataset by name and country; nothing about membership is configured.
+  cities:
+    - { code: NYC, name: New York, country: US }
+    - { code: TYO, name: Tokyo, country: JP }
+    - { code: LON, name: London, country: GB }
+    - { code: PAR, name: Paris, country: FR }
+    - { code: CHI, name: Chicago, country: US }
+    - { code: YTO, name: Toronto, country: CA }
+
 management:
   endpoints:
     web:

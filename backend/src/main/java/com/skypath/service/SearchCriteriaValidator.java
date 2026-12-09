@@ -9,8 +9,8 @@ import java.util.regex.Pattern;
 
 import com.skypath.exception.FieldViolation;
 import com.skypath.exception.InvalidSearchException;
-import com.skypath.model.Airport;
 import com.skypath.model.SearchCriteria;
+import com.skypath.model.SearchLocation;
 import com.skypath.repository.FlightRepository;
 
 import org.springframework.stereotype.Component;
@@ -19,7 +19,8 @@ import org.springframework.stereotype.Component;
  * Checks the raw search parameters and resolves them into a {@link SearchCriteria}.
  *
  * <p>All parameters are checked before failing, so a client learns about every problem in one
- * round trip. Airport codes are trimmed and matched case-insensitively.
+ * round trip. Codes are trimmed and matched case-insensitively. Each end may be an airport code
+ * (JFK) or a city code (NYC, meaning every airport in New York).
  */
 @Component
 public class SearchCriteriaValidator {
@@ -34,38 +35,42 @@ public class SearchCriteriaValidator {
 
 	public SearchCriteria validate(String origin, String destination, String date) {
 		List<FieldViolation> violations = new ArrayList<>();
-		Airport originAirport = airport("origin", "Origin", origin, violations);
-		Airport destinationAirport = airport("destination", "Destination", destination, violations);
+		SearchLocation from = location("origin", "Origin", origin, violations);
+		SearchLocation to = location("destination", "Destination", destination, violations);
 		LocalDate departureDate = date(date, violations);
 
-		if (originAirport != null && destinationAirport != null
-				&& originAirport.code().equals(destinationAirport.code())) {
-			violations.add(new FieldViolation("destination", "SAME_AIRPORT",
-					"Origin and destination must be different airports."));
+		// Also catches a city against one of its own airports: NYC to JFK is not a trip.
+		if (from != null && to != null && from.overlaps(to)) {
+			violations.add(new FieldViolation("destination", "SAME_LOCATION",
+					"Origin and destination must be different places."));
 		}
 		if (!violations.isEmpty()) {
 			throw new InvalidSearchException(violations);
 		}
-		return new SearchCriteria(originAirport, destinationAirport, departureDate);
+		return new SearchCriteria(from, to, departureDate);
 	}
 
-	private Airport airport(String field, String label, String value, List<FieldViolation> violations) {
+	private SearchLocation location(String field, String label, String value, List<FieldViolation> violations) {
 		if (value == null || value.isBlank()) {
-			violations.add(new FieldViolation(field, "REQUIRED", label + " airport is required."));
+			violations.add(new FieldViolation(field, "REQUIRED", label + " is required."));
 			return null;
 		}
 		String code = value.trim().toUpperCase(Locale.ROOT);
 		if (!IATA_CODE.matcher(code).matches()) {
 			violations.add(new FieldViolation(field, "INVALID_FORMAT",
-					label + " must be a 3-letter airport code, for example JFK."));
+					label + " must be a 3-letter airport or city code, for example JFK or NYC."));
 			return null;
 		}
-		Airport airport = flightRepository.findAirport(code).orElse(null);
-		if (airport == null) {
-			violations.add(new FieldViolation(field, "UNKNOWN_AIRPORT",
-					"Unknown airport code " + code + "."));
+		// An airport code wins over a city code; the repository guarantees they never collide.
+		SearchLocation location = flightRepository.findAirport(code)
+			.map(SearchLocation::of)
+			.or(() -> flightRepository.findCity(code).map(SearchLocation::of))
+			.orElse(null);
+		if (location == null) {
+			violations.add(new FieldViolation(field, "UNKNOWN_LOCATION",
+					"Unknown airport or city code " + code + "."));
 		}
-		return airport;
+		return location;
 	}
 
 	private static LocalDate date(String value, List<FieldViolation> violations) {
