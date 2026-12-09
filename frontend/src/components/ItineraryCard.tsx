@@ -53,7 +53,7 @@ export function ItineraryCard({ itinerary, fastest, cheapest }: ItineraryCardPro
         <ol className="legs">
           {itinerary.segments.map((segment, index) => (
             <Fragment key={segment.flightNumber}>
-              <SegmentRow segment={segment} tripStartIso={itinerary.departureTime} />
+              <SegmentRow segment={segment} tripStartIso={itinerary.departureTime} onlySegment={itinerary.segments.length === 1} />
               {index < itinerary.layovers.length && <LayoverRow layover={itinerary.layovers[index]} />}
             </Fragment>
           ))}
@@ -82,15 +82,23 @@ function ClockTime({ iso, referenceIso, large = false }: { iso: string; referenc
   )
 }
 
-function SegmentRow({ segment, tripStartIso }: { segment: Segment; tripStartIso: string }) {
-  const details = [segment.flightNumber, segment.airline, segment.aircraft, formatDuration(segment.durationMinutes), formatPrice(segment.price)]
+/**
+ * One flight. On a direct itinerary the card's summary already shows this flight's times, duration
+ * and price, so the row only adds what is new: which flight it is. On a connection each row
+ * carries its own times, duration and price, because those differ from the trip totals.
+ */
+function SegmentRow({ segment, tripStartIso, onlySegment }: { segment: Segment; tripStartIso: string; onlySegment: boolean }) {
+  const flight = [segment.flightNumber, segment.airline, segment.aircraft]
+  const details = onlySegment ? flight : [...flight, formatDuration(segment.durationMinutes), formatPrice(segment.price)]
   return (
-    <li className="leg">
-      <div className="leg__times">
-        <ClockTime iso={segment.departureTime} referenceIso={tripStartIso} />
-        <span aria-hidden="true">→</span>
-        <ClockTime iso={segment.arrivalTime} referenceIso={tripStartIso} />
-      </div>
+    <li className={onlySegment ? 'leg leg--only' : 'leg'}>
+      {!onlySegment && (
+        <div className="leg__times">
+          <ClockTime iso={segment.departureTime} referenceIso={tripStartIso} />
+          <span aria-hidden="true">→</span>
+          <ClockTime iso={segment.arrivalTime} referenceIso={tripStartIso} />
+        </div>
+      )}
       <div className="leg__route">
         <span>
           {segment.origin.city} <abbr title={segment.origin.name}>{segment.origin.code}</abbr>

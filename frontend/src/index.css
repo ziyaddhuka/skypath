@@ -550,6 +550,10 @@ select {
   font-size: 0.9375rem;
 }
 
+.leg--only {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .leg__times {
   display: flex;
   gap: 6px;

@@ -85,13 +85,33 @@ describe('App', () => {
     await fillAndSubmit('JFK', 'LAX')
 
     const overnight = within(await screen.findByRole('article', { name: /21h 15m/ }))
-    // Summary and segment row both show the 00:15 arrival, each flagged as the next day.
-    expect(overnight.getAllByText('00:15', { exact: false })).toHaveLength(2)
-    expect(overnight.getAllByText('+1')).toHaveLength(2)
+    expect(overnight.getByText('00:15', { exact: false })).toBeInTheDocument()
+    expect(overnight.getByText('+1')).toBeInTheDocument()
 
     const direct = within(screen.getByRole('article', { name: /6h 15m/ }))
-    expect(direct.getAllByText('08:30')).toHaveLength(2)
+    expect(direct.getByText('08:30')).toBeInTheDocument()
     expect(direct.queryByText('+1')).not.toBeInTheDocument()
+  })
+
+  it('does not repeat times, duration or price on a direct flight', async () => {
+    mockApi()
+    render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+
+    // Direct: each figure appears once, in the summary; the row below only names the flight.
+    const direct = within(await screen.findByRole('article', { name: /6h 15m/ }))
+    expect(direct.getAllByText('08:30')).toHaveLength(1)
+    expect(direct.getAllByText('11:45')).toHaveLength(1)
+    expect(direct.getAllByText(/6h 15m/)).toHaveLength(1)
+    expect(direct.getAllByText(/\$299\.00/)).toHaveLength(1)
+    expect(direct.getByText('SP101 · SkyPath Airways · A320')).toBeInTheDocument()
+    expect(direct.getByText('New York')).toBeInTheDocument()
+
+    // Connection: every leg keeps its own times, duration and price.
+    const connection = within(screen.getByRole('article', { name: /1 stop/ }))
+    expect(connection.getByText('10:30')).toBeInTheDocument()
+    expect(connection.getByText('11:15')).toBeInTheDocument()
+    expect(connection.getByText(/SP120 · SkyPath Airways · A320 · 4h 15m · \$115\.00/)).toBeInTheDocument()
   })
 
   it('validates the form before calling the API', async () => {
