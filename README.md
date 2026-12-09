@@ -409,9 +409,14 @@ infrastructure would add code without adding correctness.
 - **Per-airport minimum connection times.** Real minimums vary by airport and terminal; the
   rules class is the place to add that.
 - **Fares.** Summing segment prices is a simplification; real through-fares are not additive.
-- **A flexible-date search** ("cheapest within ±3 days"), and nearby airports (JFK/LGA/EWR as
-  "New York") as alternatives for the origin and destination. Connections would still never
-  change airports.
+- **A price calendar.** A month view of the cheapest fare for each departure day on the chosen
+  route, shaded from cheap to expensive, as Google Flights and Kayak show. It would also replace
+  the plain "try another date" hint when a day has no flights. I left it out because this
+  dataset covers two days, so the calendar would be one filled cell and a month of blanks. The
+  backend side is small (the cheapest itinerary per date for a route), but it means one search
+  per day, so in production it would be served from cached results, not computed on request.
+- **A flexible-date search** ("cheapest within ±3 days"), which the same per-day data would
+  support.
 - **Generate frontend types from an OpenAPI spec** so the two sides cannot drift.
 - **CI** running both test suites and the Docker build on every push.
 - **Browser-level end-to-end tests** (Playwright) against the composed stack.
