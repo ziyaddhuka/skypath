@@ -1,0 +1,319 @@
+# SkyPath: Flight Connection Search
+
+Search direct, 1-stop and 2-stop flight itineraries between two airports for a given date.
+
+- **Backend:** Java 21, Spring Boot 4 (Spring Web MVC), Maven
+- **Frontend:** React 19, TypeScript, Vite, served by nginx
+- **Data:** the provided `flights.json`, loaded into memory at startup
+
+## Run it
+
+Requires Docker.
+
+```bash
+git clone <your-repo>
+cd <your-repo>
+docker-compose up
+```
+
+Then open **http://localhost:3000**.
+
+| What | Where |
+|---|---|
+| Web app | http://localhost:3000 |
+| API (also reachable through the web app at `/api`) | http://localhost:8080 |
+| Health check | http://localhost:8080/actuator/health |
+
+The first run builds both images, which takes a few minutes. If a port is taken:
+
+```bash
+FRONTEND_PORT=3001 BACKEND_PORT=8081 docker-compose up
+```
+
+### Run without Docker
+
+Requires JDK 21+ and Node 22+.
+
+```bash
+# Terminal 1: API on :8080 (reads ../flights.json)
+cd backend && ./mvnw spring-boot:run
+
+# Terminal 2: web app on :5173, proxying /api to :8080
+cd frontend && npm install && npm run dev
+```
+
+### Run the tests
+
+```bash
+cd backend && ./mvnw test        # 52 tests
+cd frontend && npm test          # 53 tests
+```
+
+## The six scenarios from the brief
+
+All dates are `2024-03-15`. Each is covered by an automated test in
+`FlightSearchControllerTest`.
+
+| # | Search | Result |
+|---|---|---|
+| 1 | JFK → LAX | 27 itineraries: 3 direct, 14 one-stop, 10 two-stop |
+| 2 | SFO → NRT | 6 itineraries. Every international connection waits at least 90 minutes; `SP998 → SP500` via LAX is included at exactly 90 |
+| 3 | BOS → SEA | 13 itineraries, none direct |
+| 4 | JFK → JFK | `400` validation error: origin and destination must differ |
+| 5 | XXX → LAX | `400` validation error: unknown airport `XXX` |
+| 6 | SYD → LAX | 2 direct flights, each 15h. `SP540` leaves 09:00 and lands 06:00 the same local date |
+
+## API
+
+### `GET /api/search?origin=JFK&destination=LAX&date=2024-03-15`
+
+```jsonc
+{
+  "origin": { "code": "JFK", "name": "John F. Kennedy International", "city": "New York", "country": "US", "timezone": "America/New_York" },
+  "destination": { "code": "LAX", "...": "..." },
+  "date": "2024-03-15",
+  "count": 27,
+  "itineraries": [
+    {
+      "id": "SP110-SP120",
+      "stops": 1,
+      "departureTime": "2024-03-15T09:00:00-04:00",
+      "arrivalTime": "2024-03-15T13:30:00-07:00",
+      "totalDurationMinutes": 450,
+      "totalPrice": 414.00,
+      "segments": [
+        {
+          "flightNumber": "SP110", "airline": "SkyPath Airways", "aircraft": "A320",
+          "origin": { "code": "JFK", "...": "..." },
+          "destination": { "code": "ORD", "...": "..." },
+          "departureTime": "2024-03-15T09:00:00-04:00",
+          "arrivalTime": "2024-03-15T10:30:00-05:00",
+          "durationMinutes": 150,
+          "price": 189.00
+        }
+        // ... SP120
+      ],
+      "layovers": [
+        { "airport": { "code": "ORD", "...": "..." }, "durationMinutes": 45, "type": "DOMESTIC", "minimumMinutes": 45 }
+      ]
+    }
+  ]
+}
+```
+
+- Itineraries are sorted by total travel time, shortest first. Ties go to the lower price, then
+  the earlier departure.
+- `layovers[i]` is the wait between `segments[i]` and `segments[i + 1]`.
+- Times are ISO 8601 with the airport's UTC offset. The part before the offset is the local
+  wall-clock time; the offset makes it an exact instant.
+- A valid search with no matching flights returns `200` with an empty list.
+
+Errors use RFC 9457 problem details, with every problem reported at once:
+
+```json
+{
+  "status": 400,
+  "title": "Invalid search request",
+  "detail": "We don't have an airport with the code XXX.",
+  "code": "VALIDATION_ERROR",
+  "errors": [
+    { "field": "origin", "code": "UNKNOWN_AIRPORT", "message": "We don't have an airport with the code XXX." }
+  ]
+}
+```
+
+Field error codes: `REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_AIRPORT`, `SAME_AIRPORT`.
+
+### `GET /api/airports`
+
+All airports, for the search form's suggestions.
+
+### `GET /api/dataset`
+
+What was loaded at startup: counts, the range of departure dates, and any records that were
+skipped and why.
+
+## Architecture
+
+```
+backend/src/main/java/com/skypath
+├── controller/   HTTP only: FlightSearchController, ScheduleController
+├── service/      Business logic: ItinerarySearchService, ConnectionRules, SearchCriteriaValidator
+├── repository/   Data access: FlightRepository (in-memory index), FlightDataParser
+├── model/        Domain records: Airport, Flight, Itinerary, Layover
+├── dto/          API response shapes
+├── exception/    Domain exceptions and the global error handler
+└── config/       Typed configuration (layover limits, dataset location)
+
+frontend/src
+├── api/          Typed client and response types
+├── hooks/        useItinerarySearch (search state), useReferenceData
+├── components/   SearchForm, AirportInput, Results, ItineraryCard, Feedback
+└── lib/          Pure functions: formatting, validation, sorting, URL handling
+```
+
+A request flows `controller → service → repository`. Controllers know about HTTP and nothing
+else; services know the rules and nothing about HTTP; the repository owns the data.
+
+### How the search works
+
+1. **At startup** `FlightRepository` loads the dataset and builds two indexes:
+   - departures per airport, sorted by departure instant;
+   - the minimum number of flights between every pair of airports on the route map (a
+     breadth-first search from each airport, ignoring schedules).
+2. **Per search** `ItinerarySearchService` runs a depth-first search, at most three flights deep:
+   - start from the origin's flights departing on the requested local date;
+   - from each arrival, take only the flights leaving that airport inside the layover window
+     (arrival + 45 min to arrival + 6 h), found by binary search on the sorted departures;
+   - apply `ConnectionRules` to each candidate to get the exact minimum for that connection;
+   - skip any airport already visited;
+   - abandon a branch as soon as the route map says the destination cannot be reached with the
+     flights remaining.
+3. Results are sorted by total duration.
+
+Against the Docker stack, a JFK → LAX search (27 itineraries) returns in about 10 ms once the
+JVM is warm.
+
+### Time zones
+
+The dataset gives local wall-clock times. At load, each time is combined with its airport's
+IANA zone into a `ZonedDateTime`. From then on **every duration is computed between instants**,
+never between local times. That one decision handles:
+
+- flights across zones (JFK 08:30 → LAX 11:45 is 6h15m, not 3h15m);
+- the date line (SYD 09:00 → LAX 06:00 the same local date is 15h);
+- daylight saving, including Phoenix, which does not observe it.
+
+The API returns times with their UTC offset. The frontend displays the local part of the string
+as is. It deliberately does not pass times through JavaScript's `Date`, which would convert
+them to the browser's zone. Arrivals on a different local date from the trip's start are marked
+`+1`, `+2`.
+
+## Data quirks found and how they are handled
+
+I scanned the dataset before writing any search code. The loader validates each record
+individually, so one bad record cannot break the rest.
+
+| Quirk | Where | Handling |
+|---|---|---|
+| Origin `JKF`, which is not an airport in the dataset | `SP995` | **Skipped**, logged at startup, and listed in `GET /api/dataset`. Not auto-corrected to `JFK`: a search engine should not sell a flight it had to guess at |
+| Price stored as a string (`"289.00"`, `"99"`, `"95.00"`) | `SP995`, `SP996`, `SP998` | Parsed as a number. Non-numeric or negative prices are rejected |
+| Price stored as an integer (`109`) | `SP997` | Handled the same as any number; all prices are normalised to two decimals |
+| Arrival earlier than departure on local clocks | 7 trans-Pacific flights | Valid once time zones are applied. Only a flight that arrives before it departs *as instants* is rejected |
+| Flights departing on `2024-03-16` | `SP503`, `SP513` | Returned for a search on the 16th; also usable as the onward leg of a trip that starts on the 15th |
+| 303 flight records, not the "~260" in the brief | | No action needed; 302 load |
+
+The loader also rejects records with missing fields, unparseable times, the same origin and
+destination, or an exact duplicate (same flight number and departure). None of these occur in
+the provided file, but they are covered by tests.
+
+## Assumptions
+
+Where the brief left room, I chose as follows.
+
+1. **The date is the local departure date of the first flight**, on the origin airport's
+   calendar. Later flights of a connection may depart the next day.
+2. **A connection is domestic only if both flights are domestic**, meaning the previous
+   airport, the connecting airport and the next airport are all in one country. A domestic
+   flight connecting to an international one (BOS → JFK → LHR), or the reverse, needs 90
+   minutes. This follows the brief's wording, "both the arriving and departing flights are
+   within the same country".
+3. **Layover limits are inclusive.** Exactly 45 (or 90) minutes is allowed, and so is exactly
+   6 hours.
+4. **An itinerary never visits an airport twice.** No routing back through the origin, and no
+   continuing past the destination. Without this, JFK → ORD → JFK → LAX would be "valid".
+5. **Same origin and destination is a validation error** (`400`), not an empty list. The user
+   made a mistake and should be told so.
+6. **Unknown or malformed airport codes are `400`**, with a field-level error code.
+7. **Total price is the sum of the segment prices.** The dataset has no currency; the UI shows
+   US dollars.
+8. **Total travel time is first departure to last arrival**, layovers included.
+9. **All valid itineraries are returned**, with no cap or pagination. The largest result in
+   this dataset is a few dozen.
+10. **Airport codes are case-insensitive** on input (`jfk` works).
+
+## Decisions and tradeoffs
+
+**In-memory index, no database.** The dataset is about 300 flights, read-only, and must be
+loaded at startup. A database would add a container and a failure mode for no benefit here.
+`FlightRepository` is the single seam where a real store would go.
+
+**Depth-first search rather than a general graph algorithm.** With a hard limit of two stops,
+the search is three nested steps. The requirement is *all* valid itineraries sorted by duration,
+not the single best one, so shortest-path algorithms such as Dijkstra do not fit: they discard
+the alternatives. The cost is that this approach would not scale to a much higher stop limit
+without stronger pruning.
+
+**Lenient loading, strict serving.** The loader skips bad records and carries on, but a
+missing or unparseable file stops the application from starting. Serving "no flights found"
+for every query because the data failed to load would be worse than not starting.
+
+**Skip the `JKF` record rather than fix it.** It is very probably a typo for `JFK`. But
+"probably" is my inference, and the fix would put a flight on sale. The record is reported, so
+whoever owns the data can correct the source.
+
+**Validation in both places.** The frontend validates for immediate feedback; the backend
+validates because it must never trust a client. The rules are duplicated across two languages,
+which is a maintenance cost. I accepted it: the rules are small, and the frontend also displays
+whatever field errors the server returns, so the server stays the source of truth.
+
+**Offset timestamps in the API** rather than separate local and UTC fields. One value carries
+both the wall-clock time and the instant. The cost is that a client must know not to reformat
+it into its own zone, which is documented above.
+
+**nginx proxies `/api`** so the browser uses one origin. That removes CORS configuration
+entirely, in exchange for the frontend container depending on the backend's hostname.
+
+**Sorting and filtering in the browser.** The API returns the complete, duration-sorted list,
+and re-sorting by price or filtering by stops is instant. This works because result sets are
+small; with pagination it would have to move to the server.
+
+**Plain CSS, no component library, no router, no data-fetching library.** One screen with one
+request did not justify them. The cost is hand-written code for the combobox and for request
+cancellation.
+
+**Connection rules are configuration** (`skypath.connections.*` in `application.yml`), since
+minimum connection times are exactly the kind of value that changes without a code change.
+
+## Testing
+
+**Backend (52 tests)**
+
+- `ItinerarySearchServiceTest`: each connection rule on a small hand-built schedule, at its
+  boundaries: 44 vs 45 minutes, 89 vs 90, 6h00 vs 6h01, airport changes, stop limit, loops,
+  date filtering across zones.
+- `RealDatasetSearchTest`: for every pair of airports in the real dataset, compares the search
+  against an independent brute-force enumeration of the rules. This guards the optimisations
+  (binary search, pruning): if either ever dropped or invented an itinerary, the test fails.
+- `FlightDataParserTest`: each data quirk and each kind of invalid record.
+- `FlightSearchControllerTest`, `ScheduleControllerTest`: the HTTP contract, end to end against
+  the real dataset, including the six scenarios from the brief.
+
+**Frontend (53 tests)**
+
+- Unit tests for formatting (local times, calendar-day offsets across the date line),
+  validation, sorting and airport matching.
+- `App.test.tsx`: user-level tests with a faked API covering search, validation, loading,
+  empty, server-error, network-error and retry states, plus the airport picker and URL handling.
+
+## What I would improve with more time
+
+- **Pagination or a result cap** on the API, before the dataset grows.
+- **Per-airport minimum connection times.** Real minimums vary by airport and terminal; the
+  rules class is the place to add that.
+- **Fares.** Summing segment prices is a simplification; real through-fares are not additive.
+- **A flexible-date search** ("cheapest within ±3 days"), and nearby airports (JFK/LGA/EWR as
+  "New York") as alternatives for the origin and destination. Connections would still never
+  change airports.
+- **Generate frontend types from an OpenAPI spec** so the two sides cannot drift.
+- **CI** running both test suites and the Docker build on every push.
+- **Browser-level end-to-end tests** (Playwright) against the composed stack.
+- **Observability:** request metrics and search timing through Actuator and Micrometer.
+- **Reloading the dataset without a restart**, if the schedule ever changes while running.
+- **A full accessibility audit.** The form and combobox follow ARIA patterns and are keyboard
+  operable, but I have not tested with a screen reader.
+
+## A note on AI tools
+
+I used Claude Code while building this, as the brief permits. The test suites, in particular
+the brute-force cross-check, are how I verified the generated code rather than trusting it.
