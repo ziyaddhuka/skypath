@@ -46,7 +46,7 @@ cd frontend && npm install && npm run dev
 
 ```bash
 cd backend && ./mvnw test        # 52 tests
-cd frontend && npm test          # 74 tests
+cd frontend && npm test          # 80 tests
 ```
 
 ## The six scenarios from the brief
@@ -291,7 +291,7 @@ minimum connection times are exactly the kind of value that changes without a co
 - `FlightSearchControllerTest`, `ScheduleControllerTest`: the HTTP contract, end to end against
   the real dataset, including the six scenarios from the brief.
 
-**Frontend (74 tests)**
+**Frontend (80 tests)**
 
 - Unit tests for formatting (local times, calendar-day offsets across the date line),
   validation, sorting, filtering and airport matching.

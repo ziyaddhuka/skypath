@@ -74,6 +74,18 @@ export function formatDate(iso: string): string {
   return longDateFormat.format(new Date(dateOnlyToUtcMs(localDate(iso))))
 }
 
+/**
+ * The dataset identifies aircraft by short codes (A320, B737). Spell out the manufacturer the way
+ * each one names its planes: "Airbus A320", but "Boeing 737" without the B. A code that does not
+ * follow either pattern is shown unchanged rather than guessed at.
+ */
+export function aircraftName(code: string): string {
+  const model = code.trim().toUpperCase()
+  if (/^A\d{3}$/.test(model)) return `Airbus ${model}`
+  if (/^B\d{3}$/.test(model)) return `Boeing ${model.slice(1)}`
+  return code
+}
+
 export function stopsLabel(stops: number): string {
   if (stops === 0) return 'Direct'
   return stops === 1 ? '1 stop' : `${stops} stops`

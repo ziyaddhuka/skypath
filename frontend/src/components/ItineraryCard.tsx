@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import type { Itinerary, Layover, Segment } from '../api/types'
-import { calendarDaysBetween, dayOffsetLabel, formatDate, formatDuration, formatPrice, localTime, stopsLabel } from '../lib/format'
+import { aircraftName, calendarDaysBetween, dayOffsetLabel, formatDate, formatDuration, formatPrice, localTime, stopsLabel } from '../lib/format'
 
 interface ItineraryCardProps {
   itinerary: Itinerary
@@ -88,7 +88,7 @@ function ClockTime({ iso, referenceIso, large = false }: { iso: string; referenc
  * carries its own times, duration and price, because those differ from the trip totals.
  */
 function SegmentRow({ segment, tripStartIso, onlySegment }: { segment: Segment; tripStartIso: string; onlySegment: boolean }) {
-  const flight = [segment.flightNumber, segment.airline, segment.aircraft]
+  const flight = [segment.flightNumber, segment.airline, segment.aircraft && aircraftName(segment.aircraft)]
   const details = onlySegment ? flight : [...flight, formatDuration(segment.durationMinutes), formatPrice(segment.price)]
   return (
     <li className={onlySegment ? 'leg leg--only' : 'leg'}>

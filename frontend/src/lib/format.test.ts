@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calendarDaysBetween, dayOffsetLabel, formatClock, formatDate, formatDateRange, formatDuration, formatPrice, localDate, localTime, stopsLabel } from './format'
+import { aircraftName, calendarDaysBetween, dayOffsetLabel, formatClock, formatDate, formatDateRange, formatDuration, formatPrice, localDate, localTime, stopsLabel } from './format'
 
 describe('formatDuration', () => {
   it.each([
@@ -25,6 +25,23 @@ describe('local time and date', () => {
     expect(formatDate('2024-03-15')).toBe('Fri, Mar 15, 2024')
     expect(formatDate('2024-03-15T23:30:00-07:00')).toBe('Fri, Mar 15, 2024')
     expect(formatDate('2024-03-16T00:30:00+11:00')).toBe('Sat, Mar 16, 2024')
+  })
+})
+
+describe('aircraftName', () => {
+  it.each([
+    ['A320', 'Airbus A320'],
+    ['A380', 'Airbus A380'],
+    ['B737', 'Boeing 737'],
+    ['B787', 'Boeing 787'],
+    ['a319', 'Airbus A319'],
+  ])('%s -> %s', (code, expected) => {
+    expect(aircraftName(code)).toBe(expected)
+  })
+
+  it('leaves a code it does not recognise unchanged', () => {
+    expect(aircraftName('E190')).toBe('E190')
+    expect(aircraftName('Dash 8')).toBe('Dash 8')
   })
 })
 

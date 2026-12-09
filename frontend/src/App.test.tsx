@@ -70,8 +70,8 @@ describe('App', () => {
     const card = within(connection)
     expect(card.getByText('7h 30m')).toBeInTheDocument()
     expect(card.getByText('$214.00')).toBeInTheDocument()
-    expect(connection).toHaveTextContent('SP110 · SkyPath Airways · A320 · 2h 30m · $99.00')
-    expect(connection).toHaveTextContent('SP120 · SkyPath Airways · A320 · 4h 15m · $115.00')
+    expect(connection).toHaveTextContent('SP110 · SkyPath Airways · Airbus A320 · 2h 30m · $99.00')
+    expect(connection).toHaveTextContent('SP120 · SkyPath Airways · Airbus A320 · 4h 15m · $115.00')
     expect(card.getByText('45m layover')).toBeInTheDocument()
     expect(card.getByText('in Chicago (ORD)')).toBeInTheDocument()
     expect(card.getByText('Domestic connection')).toBeInTheDocument()
@@ -107,7 +107,7 @@ describe('App', () => {
     expect(direct.getAllByText(/\$299\.00/)).toHaveLength(1)
     expect(directCard).toHaveTextContent('New York JFK')
     expect(directCard).toHaveTextContent('Los Angeles LAX')
-    expect(directCard).toHaveTextContent(/SP101 · SkyPath Airways · A320$/)
+    expect(directCard).toHaveTextContent(/SP101 · SkyPath Airways · Airbus A320$/)
 
     // Connection: every leg keeps its own times, duration and price.
     const connection = within(screen.getByRole('article', { name: /1 stop/ }))
