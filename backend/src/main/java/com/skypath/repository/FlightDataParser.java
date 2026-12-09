@@ -1,4 +1,4 @@
-package com.skypath.data;
+package com.skypath.repository;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -17,11 +17,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import com.skypath.exception.InvalidDatasetException;
 import com.skypath.model.Airport;
 import com.skypath.model.Flight;
+import com.skypath.model.SkippedRecord;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+
+import org.springframework.stereotype.Component;
 
 /**
  * Reads the raw dataset and turns it into validated domain objects.
@@ -35,6 +39,7 @@ import tools.jackson.databind.ObjectMapper;
  * price written as a numeric string ({@code "289.00"}) is accepted. Nothing is guessed: a flight
  * that references an unknown airport code is dropped, not "corrected" to a similar-looking one.
  */
+@Component
 public class FlightDataParser {
 
 	private static final Pattern IATA_CODE = Pattern.compile("[A-Z]{3}");

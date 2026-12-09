@@ -1,4 +1,4 @@
-package com.skypath.search;
+package com.skypath.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -6,7 +6,10 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 
+import com.skypath.model.ConnectionType;
 import com.skypath.model.Flight;
+import com.skypath.model.Itinerary;
+import com.skypath.model.Layover;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 

@@ -1,9 +1,15 @@
-package com.skypath.search;
+package com.skypath.service;
 
 import java.time.Duration;
 import java.util.Optional;
 
+import com.skypath.config.SkypathProperties;
+import com.skypath.model.ConnectionType;
 import com.skypath.model.Flight;
+import com.skypath.model.Layover;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
 
 /**
  * The rules that decide whether a passenger can connect from one flight to the next.
@@ -19,6 +25,7 @@ import com.skypath.model.Flight;
  * both involve border formalities, so both get the longer minimum.</li>
  * </ul>
  */
+@Component
 public class ConnectionRules {
 
 	private final Duration minDomesticLayover;
@@ -28,6 +35,13 @@ public class ConnectionRules {
 	private final Duration maxLayover;
 
 	private final int maxStops;
+
+	/** Used by Spring: takes the limits from {@code skypath.connections.*}. */
+	@Autowired
+	public ConnectionRules(SkypathProperties properties) {
+		this(properties.connections().minDomesticLayover(), properties.connections().minInternationalLayover(),
+				properties.connections().maxLayover(), properties.connections().maxStops());
+	}
 
 	public ConnectionRules(Duration minDomesticLayover, Duration minInternationalLayover, Duration maxLayover,
 			int maxStops) {

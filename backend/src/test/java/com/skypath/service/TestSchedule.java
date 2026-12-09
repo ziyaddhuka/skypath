@@ -1,4 +1,4 @@
-package com.skypath.search;
+package com.skypath.service;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -9,9 +9,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.skypath.data.FlightNetwork;
 import com.skypath.model.Airport;
 import com.skypath.model.Flight;
+import com.skypath.repository.FlightRepository;
 
 /** Builds small hand-written schedules for tests, using real airports and time zones. */
 final class TestSchedule {
@@ -63,11 +63,11 @@ final class TestSchedule {
 		return this;
 	}
 
-	FlightNetwork network() {
-		return new FlightNetwork(airports.values(), flights);
+	FlightRepository repository() {
+		return new FlightRepository(airports.values(), flights);
 	}
 
 	ItinerarySearchService searchService() {
-		return new ItinerarySearchService(network(), STANDARD_RULES);
+		return new ItinerarySearchService(repository(), STANDARD_RULES);
 	}
 }

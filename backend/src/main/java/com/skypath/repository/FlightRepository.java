@@ -1,5 +1,7 @@
-package com.skypath.data;
+package com.skypath.repository;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
@@ -14,12 +16,25 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
+import com.skypath.config.SkypathProperties;
+import com.skypath.exception.InvalidDatasetException;
 import com.skypath.model.Airport;
 import com.skypath.model.Flight;
+import com.skypath.model.SkippedRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.Resource;
+import org.springframework.stereotype.Repository;
 
 /**
- * Immutable, in-memory index over the flight schedule. Built once at startup and shared by all
- * requests, so it needs no synchronisation.
+ * Data access layer: an immutable, in-memory index over the flight schedule. The dataset is loaded
+ * once, when Spring creates this bean at startup, and is then shared read-only by all requests, so
+ * it needs no synchronisation.
+ *
+ * <p>If the dataset cannot be loaded the application refuses to start: a search service with no
+ * schedule would answer every query with a misleading "no flights".
  *
  * <p>Two things are precomputed to keep searches cheap:
  * <ul>
@@ -29,7 +44,10 @@ import com.skypath.model.Flight;
  * the search abandon a branch that can no longer reach the destination within the stop limit.</li>
  * </ul>
  */
-public class FlightNetwork {
+@Repository
+public class FlightRepository {
+
+	private static final Logger log = LoggerFactory.getLogger(FlightRepository.class);
 
 	private static final Comparator<Flight> BY_DEPARTURE = Comparator
 		.comparing((Flight flight) -> flight.departure().toInstant())
@@ -50,7 +68,23 @@ public class FlightNetwork {
 
 	private final LocalDate lastDepartureDate;
 
-	public FlightNetwork(Collection<Airport> airports, Collection<Flight> flights) {
+	private final List<SkippedRecord> skippedRecords;
+
+	/** Used by Spring: reads the dataset from the configured location. */
+	@Autowired
+	public FlightRepository(SkypathProperties properties, FlightDataParser parser) {
+		this(load(properties.dataLocation(), parser));
+	}
+
+	/** Builds the index from already-validated data; used directly by unit tests. */
+	public FlightRepository(Collection<Airport> airports, Collection<Flight> flights) {
+		this(new FlightDataset(List.copyOf(airports), List.copyOf(flights), List.of()));
+	}
+
+	private FlightRepository(FlightDataset dataset) {
+		Collection<Airport> airports = dataset.airports();
+		Collection<Flight> flights = dataset.flights();
+		this.skippedRecords = dataset.skipped();
 		Map<String, Airport> byCode = new LinkedHashMap<>();
 		airports.forEach(airport -> byCode.put(airport.code(), airport));
 		this.airportsByCode = Map.copyOf(byCode);
@@ -77,6 +111,26 @@ public class FlightNetwork {
 			.orElse(null);
 	}
 
+	private static FlightDataset load(Resource location, FlightDataParser parser) {
+		if (location == null || !location.exists()) {
+			throw new InvalidDatasetException("Flight dataset not found at " + location
+					+ " (set skypath.data-location or SKYPATH_DATA_LOCATION)");
+		}
+		FlightDataset dataset;
+		try (InputStream input = location.getInputStream()) {
+			dataset = parser.parse(input);
+		}
+		catch (IOException ex) {
+			throw new InvalidDatasetException("Flight dataset could not be read from " + location, ex);
+		}
+		log.info("Loaded {} airports and {} flights from {}", dataset.airports().size(), dataset.flights().size(),
+				location);
+		dataset.skipped()
+			.forEach(record -> log.warn("Skipped {} #{} [{}]: {}", record.type(), record.index(), record.identifier(),
+					record.reason()));
+		return dataset;
+	}
+
 	public Optional<Airport> findAirport(String code) {
 		return Optional.ofNullable(airportsByCode.get(code));
 	}
@@ -84,6 +138,11 @@ public class FlightNetwork {
 	/** All airports, in dataset order. */
 	public List<Airport> airports() {
 		return orderedAirports;
+	}
+
+	/** Dataset records rejected at load time, for transparency about data quality. */
+	public List<SkippedRecord> skippedRecords() {
+		return skippedRecords;
 	}
 
 	public int flightCount() {

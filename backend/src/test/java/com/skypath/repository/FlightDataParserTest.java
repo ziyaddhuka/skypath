@@ -1,4 +1,4 @@
-package com.skypath.data;
+package com.skypath.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -7,7 +7,9 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
+import com.skypath.exception.InvalidDatasetException;
 import com.skypath.model.Flight;
+import com.skypath.model.SkippedRecord;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 

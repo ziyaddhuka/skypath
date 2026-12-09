@@ -1,4 +1,4 @@
-package com.skypath.data;
+package com.skypath.exception;
 
 /** The dataset as a whole is unusable (unreadable, or structurally not what we expect). */
 public class InvalidDatasetException extends RuntimeException {

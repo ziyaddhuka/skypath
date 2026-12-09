@@ -1,4 +1,4 @@
-package com.skypath.search;
+package com.skypath.service;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -8,12 +8,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 
-import com.skypath.data.FlightNetwork;
 import com.skypath.model.Airport;
 import com.skypath.model.Flight;
+import com.skypath.model.Itinerary;
+import com.skypath.model.Layover;
+import com.skypath.repository.FlightRepository;
+
+import org.springframework.stereotype.Service;
 
 /**
- * Finds every valid itinerary between two airports for a departure date.
+ * Business logic layer: finds every valid itinerary between two airports for a departure date.
  *
  * <p>This is a depth-first search over flights, bounded to {@code maxStops + 1} flights. It stays
  * small because each step only looks at the flights that leave the connecting airport inside the
@@ -29,6 +33,7 @@ import com.skypath.model.Flight;
  * continue beyond the destination.</li>
  * </ul>
  */
+@Service
 public class ItinerarySearchService {
 
 	/** Shortest trip first; ties go to the cheaper, then the earlier, then a stable order. */
@@ -37,12 +42,12 @@ public class ItinerarySearchService {
 		.thenComparing(itinerary -> itinerary.departure().toInstant())
 		.thenComparing(ItinerarySearchService::flightNumbers);
 
-	private final FlightNetwork network;
+	private final FlightRepository flightRepository;
 
 	private final ConnectionRules rules;
 
-	public ItinerarySearchService(FlightNetwork network, ConnectionRules rules) {
-		this.network = network;
+	public ItinerarySearchService(FlightRepository flightRepository, ConnectionRules rules) {
+		this.flightRepository = flightRepository;
 		this.rules = rules;
 	}
 
@@ -53,7 +58,7 @@ public class ItinerarySearchService {
 		List<Itinerary> found = new ArrayList<>();
 		List<Flight> segments = new ArrayList<>();
 		List<Layover> layovers = new ArrayList<>();
-		for (Flight first : network.departuresOn(origin, departureDate)) {
+		for (Flight first : flightRepository.departuresOn(origin, departureDate)) {
 			if (canStillReach(first.destination(), destination, rules.maxStops())) {
 				segments.add(first);
 				extend(segments, layovers, origin, destination, found);
@@ -80,7 +85,7 @@ public class ItinerarySearchService {
 			return;
 		}
 		Instant arrival = last.arrival().toInstant();
-		List<Flight> candidates = network.departuresBetween(last.destination(),
+		List<Flight> candidates = flightRepository.departuresBetween(last.destination(),
 				arrival.plus(rules.shortestMinimumLayover()), arrival.plus(rules.maxLayover()));
 		for (Flight next : candidates) {
 			if (visits(segments, origin, next.destination())
@@ -101,7 +106,7 @@ public class ItinerarySearchService {
 
 	/** True if the destination is reachable from the airport using at most this many more stops. */
 	private boolean canStillReach(Airport from, Airport destination, int stopsAvailable) {
-		OptionalInt flightsNeeded = network.minFlightsBetween(from, destination);
+		OptionalInt flightsNeeded = flightRepository.minFlightsBetween(from, destination);
 		return flightsNeeded.isPresent() && flightsNeeded.getAsInt() <= stopsAvailable;
 	}
 

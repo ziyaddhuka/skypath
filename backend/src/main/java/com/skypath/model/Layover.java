@@ -1,8 +1,6 @@
-package com.skypath.search;
+package com.skypath.model;
 
 import java.time.Duration;
-
-import com.skypath.model.Airport;
 
 /**
  * The wait between two consecutive flights of an itinerary.

@@ -1,11 +1,9 @@
-package com.skypath.search;
+package com.skypath.model;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.List;
-
-import com.skypath.model.Flight;
 
 /**
  * One way of getting from origin to destination: one to three flights, with the layover between
