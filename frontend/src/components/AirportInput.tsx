@@ -1,26 +1,28 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, Ref } from 'react'
-import type { Airport } from '../api/types'
-import { filterAirports, findAirport } from '../lib/airports'
+import { filterPlaces, findPlace } from '../lib/places'
+import type { Place } from '../lib/places'
 
 interface AirportInputProps {
   label: string
   name: string
   value: string
   onChange: (value: string) => void
-  /** Empty while the list is loading or unavailable; the field then works as a plain text input. */
-  airports: Airport[]
+  /** Suggestions. Empty while loading or unavailable; the field then works as a plain text input. */
+  options: Place[]
+  /** Every valid place, including ones not suggested; used to describe what has been entered. */
+  known: Place[]
   error?: string
   placeholder?: string
   inputRef?: Ref<HTMLInputElement>
 }
 
 /**
- * Text input with airport suggestions, following the WAI-ARIA combobox pattern: arrow keys move
- * through the list, Enter picks, Escape closes. The value is always the 3-letter code; typing a
- * city name ("chicago") and picking a suggestion fills in the code.
+ * Text input with airport and city suggestions, following the WAI-ARIA combobox pattern: arrow
+ * keys move through the list, Enter picks, Escape closes. The value is always a 3-letter code:
+ * an airport (JFK) or a whole city (NYC). Typing a name and picking a suggestion fills in the code.
  */
-export function AirportInput({ label, name, value, onChange, airports, error, placeholder, inputRef }: AirportInputProps) {
+export function AirportInput({ label, name, value, onChange, options, known, error, placeholder, inputRef }: AirportInputProps) {
   const id = useId()
   const listId = `${id}-list`
   const errorId = `${id}-error`
@@ -29,8 +31,8 @@ export function AirportInput({ label, name, value, onChange, airports, error, pl
   const [activeIndex, setActiveIndex] = useState(0)
   const listRef = useRef<HTMLUListElement>(null)
 
-  const matches = useMemo(() => filterAirports(airports, value), [airports, value])
-  const selected = findAirport(airports, value)
+  const matches = useMemo(() => filterPlaces(options, value), [options, value])
+  const selected = findPlace(known, value)
   const showList = open && matches.length > 0
   const active = Math.min(activeIndex, matches.length - 1)
 
@@ -40,8 +42,8 @@ export function AirportInput({ label, name, value, onChange, airports, error, pl
     if (option instanceof HTMLElement) option.scrollIntoView?.({ block: 'nearest' })
   }, [active, showList])
 
-  function choose(airport: Airport) {
-    onChange(airport.code)
+  function choose(place: Place) {
+    onChange(place.code)
     setOpen(false)
   }
 
@@ -69,9 +71,13 @@ export function AirportInput({ label, name, value, onChange, airports, error, pl
   function handleBlur() {
     setOpen(false)
     const typed = value.trim()
-    if (findAirport(airports, typed)) onChange(typed.toUpperCase())
-    // "chicago" matches one airport only, so finish the job. "new york" matches three: leave it.
+    // A full city name means the city: "new york" becomes NYC, not one of its three airports.
+    // Cities are listed before their airports, so the first exact match is the city when there is one.
+    const namedCity = matches.find((place) => place.city.toLowerCase() === typed.toLowerCase())
+    if (findPlace(known, typed)) onChange(typed.toUpperCase())
+    // "chic" matches one place only, so finish the job.
     else if (typed !== '' && matches.length === 1) onChange(matches[0].code)
+    else if (namedCity) onChange(namedCity.code)
     else if (typed !== value) onChange(typed)
   }
 
@@ -111,11 +117,11 @@ export function AirportInput({ label, name, value, onChange, airports, error, pl
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
-        <ul ref={listRef} id={listId} className="combobox__list" role="listbox" aria-label={`${label} airports`} hidden={!showList}>
+        <ul ref={listRef} id={listId} className="combobox__list" role="listbox" aria-label={`${label} suggestions`} hidden={!showList}>
           {showList &&
-            matches.map((airport, index) => (
+            matches.map((place, index) => (
               <li
-                key={airport.code}
+                key={place.code}
                 id={`${id}-option-${index}`}
                 role="option"
                 aria-selected={index === active}
@@ -123,12 +129,12 @@ export function AirportInput({ label, name, value, onChange, airports, error, pl
                 // Keep focus in the input so choosing with the mouse does not blur it first.
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActiveIndex(index)}
-                onClick={() => choose(airport)}
+                onClick={() => choose(place)}
               >
-                <span className="combobox__code">{airport.code}</span>
+                <span className="combobox__code">{place.code}</span>
                 <span className="combobox__place">
-                  {airport.city}
-                  <span className="combobox__name">{airport.name}</span>
+                  {place.city}
+                  <span className="combobox__name">{place.name}</span>
                 </span>
               </li>
             ))}
@@ -140,7 +146,7 @@ export function AirportInput({ label, name, value, onChange, airports, error, pl
         </p>
       ) : (
         <p id={hintId} className="field__hint">
-          {selected ? selected.name : '\u00a0'}
+          {selected ? (selected.kind === 'city' ? `${selected.city} · ${selected.name}` : selected.name) : '\u00a0'}
         </p>
       )}
     </div>

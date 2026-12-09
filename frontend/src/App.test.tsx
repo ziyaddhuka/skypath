@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type { SearchResponse } from './api/types'
-import { AIRPORTS, DIRECT, ONE_STOP, OVERNIGHT, searchResponse } from './test/fixtures'
+import { AIRPORTS, CITIES, DIRECT, NYC_LOCATION, ONE_STOP, OVERNIGHT, airportLocation, LAX, searchResponse } from './test/fixtures'
 
 type SearchHandler = (query: URLSearchParams) => Response | Promise<Response>
 
@@ -18,6 +18,7 @@ function mockApi(onSearch: SearchHandler = () => json(searchResponse([DIRECT, ON
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname === '/api/airports') return json(AIRPORTS)
+    if (url.pathname === '/api/cities') return json(CITIES)
     if (url.pathname === '/api/dataset') return json(DATASET)
     if (url.pathname === '/api/search') return onSearch(url.searchParams)
     return json({ title: 'Not Found' }, 404)
@@ -79,6 +80,52 @@ describe('App', () => {
     expect(card.getByText('Cheapest')).toBeInTheDocument()
   })
 
+  it('searches a whole city and says which airports that covered', async () => {
+    const fromJfk = DIRECT
+    const fromLga = {
+      ...ONE_STOP,
+      segments: [{ ...ONE_STOP.segments[0], origin: AIRPORTS[1] }, ONE_STOP.segments[1]],
+    }
+    const response = { ...searchResponse([fromJfk, fromLga]), origin: NYC_LOCATION, destination: airportLocation(LAX) }
+    const fetchMock = mockApi(() => json(response))
+    render(<App />)
+    await fillAndSubmit('NYC', 'LAX')
+
+    expect(await screen.findByRole('heading', { name: 'New York (NYC) to Los Angeles (LAX)' })).toBeInTheDocument()
+    expect(searchCalls(fetchMock)).toEqual(['/api/search?origin=NYC&destination=LAX&date=2024-03-15'])
+    expect(screen.getByText('NYC covers JFK, LGA')).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+  })
+
+  it('turns a typed city name into the city code, and offers the city first', async () => {
+    mockApi()
+    render(<App />)
+    const user = userEvent.setup()
+    const from = screen.getByLabelText('From')
+    await waitFor(() => expect(screen.getByLabelText('Departure date')).toHaveValue('2024-03-15'))
+
+    await user.type(from, 'new york')
+    const options = within(screen.getByRole('listbox', { name: 'From suggestions' })).getAllByRole('option')
+    expect(options.map((option) => option.textContent)).toEqual([
+      'NYCNew YorkAll airports (JFK, LGA)',
+      'JFKNew YorkJohn F. Kennedy International',
+      'LGANew YorkLaGuardia Airport',
+    ])
+
+    await user.tab()
+    expect(from).toHaveValue('NYC')
+    expect(screen.getByText('New York · All airports (JFK, LGA)')).toBeInTheDocument()
+  })
+
+  it('rejects a city together with one of its own airports', async () => {
+    const fetchMock = mockApi()
+    render(<App />)
+    await fillAndSubmit('NYC', 'JFK')
+
+    expect(screen.getByText('Origin and destination must be different places.')).toBeInTheDocument()
+    expect(searchCalls(fetchMock)).toEqual([])
+  })
+
   it('shows airport-local times and marks next-day arrivals', async () => {
     mockApi()
     render(<App />)
@@ -120,15 +167,15 @@ describe('App', () => {
     render(<App />)
     const user = await fillAndSubmit('', '')
 
-    expect(screen.getByText('Enter an origin airport.')).toBeInTheDocument()
-    expect(screen.getByText('Enter a destination airport.')).toBeInTheDocument()
+    expect(screen.getByText('Enter an origin airport or city.')).toBeInTheDocument()
+    expect(screen.getByText('Enter a destination airport or city.')).toBeInTheDocument()
     expect(screen.getByLabelText('From')).toHaveFocus()
     expect(screen.getByLabelText('From')).toBeInvalid()
     expect(searchCalls(fetchMock)).toEqual([])
 
     // Typing clears that field's error straight away.
     await user.type(screen.getByLabelText('From'), 'J')
-    expect(screen.queryByText('Enter an origin airport.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Enter an origin airport or city.')).not.toBeInTheDocument()
   })
 
   it('rejects an unknown airport and the same airport twice', async () => {
@@ -136,13 +183,13 @@ describe('App', () => {
     render(<App />)
     const user = await fillAndSubmit('XXX', 'LAX')
 
-    expect(screen.getByText('Unknown airport code XXX.')).toBeInTheDocument()
+    expect(screen.getByText('Unknown airport or city code XXX.')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('From'))
     await user.type(screen.getByLabelText('From'), 'LAX')
     await user.click(screen.getByRole('button', { name: 'Search flights' }))
 
-    expect(screen.getByText('Origin and destination must be different airports.')).toBeInTheDocument()
+    expect(screen.getByText('Origin and destination must be different places.')).toBeInTheDocument()
     expect(searchCalls(fetchMock)).toEqual([])
   })
 
@@ -180,9 +227,9 @@ describe('App', () => {
     const problem = {
       status: 400,
       title: 'Invalid search request',
-      detail: 'Unknown airport code XXX.',
+      detail: 'Unknown airport or city code XXX.',
       code: 'VALIDATION_ERROR',
-      errors: [{ field: 'origin', code: 'UNKNOWN_AIRPORT', message: 'Unknown airport code XXX.' }],
+      errors: [{ field: 'origin', code: 'UNKNOWN_LOCATION', message: 'Unknown airport or city code XXX.' }],
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost')
@@ -194,10 +241,10 @@ describe('App', () => {
     render(<App />)
     await fillAndSubmit('XXX', 'LAX')
 
-    expect(await screen.findByText('Unknown airport code XXX.')).toBeInTheDocument()
+    expect(await screen.findByText('Unknown airport or city code XXX.')).toBeInTheDocument()
     expect(screen.getByLabelText('From')).toBeInvalid()
     // The problem is shown once, on the field; it is not repeated in the results area.
-    expect(screen.getAllByText('Unknown airport code XXX.')).toHaveLength(1)
+    expect(screen.getAllByText('Unknown airport or city code XXX.')).toHaveLength(1)
     expect(screen.queryByRole('heading', { name: 'Check your search' })).not.toBeInTheDocument()
   })
 

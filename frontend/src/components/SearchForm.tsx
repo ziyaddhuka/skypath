@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { FormEvent } from 'react'
-import type { Airport, SearchField, SearchParams } from '../api/types'
+import type { SearchField, SearchParams } from '../api/types'
+import type { Places } from '../lib/places'
 import { formatDateRange } from '../lib/format'
 import type { FieldErrors } from '../lib/validation'
 import { AirportInput } from './AirportInput'
@@ -8,7 +9,8 @@ import { AirportInput } from './AirportInput'
 interface SearchFormProps {
   values: SearchParams
   errors: FieldErrors
-  airports: Airport[]
+  /** Airports and cities to suggest and describe; null while loading or unavailable. */
+  places: Places | null
   /** First and last dates the schedule has flights for, when known. */
   scheduleDates: { first: string; last: string } | null
   searching: boolean
@@ -20,7 +22,7 @@ interface SearchFormProps {
 
 const FIELD_ORDER: SearchField[] = ['origin', 'destination', 'date']
 
-export function SearchForm({ values, errors, airports, scheduleDates, searching, onChange, onSwap, onSubmit }: SearchFormProps) {
+export function SearchForm({ values, errors, places, scheduleDates, searching, onChange, onSwap, onSubmit }: SearchFormProps) {
   const originRef = useRef<HTMLInputElement>(null)
   const destinationRef = useRef<HTMLInputElement>(null)
   const dateRef = useRef<HTMLInputElement>(null)
@@ -41,10 +43,11 @@ export function SearchForm({ values, errors, airports, scheduleDates, searching,
       <AirportInput
         label="From"
         name="origin"
-        placeholder="City or airport code"
+        placeholder="City or airport"
         value={values.origin}
         onChange={(value) => onChange('origin', value)}
-        airports={airports}
+        options={places?.options ?? []}
+        known={places?.known ?? []}
         error={errors.origin}
         inputRef={originRef}
       />
@@ -54,10 +57,11 @@ export function SearchForm({ values, errors, airports, scheduleDates, searching,
       <AirportInput
         label="To"
         name="destination"
-        placeholder="City or airport code"
+        placeholder="City or airport"
         value={values.destination}
         onChange={(value) => onChange('destination', value)}
-        airports={airports}
+        options={places?.options ?? []}
+        known={places?.known ?? []}
         error={errors.destination}
         inputRef={destinationRef}
       />

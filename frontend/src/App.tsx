@@ -13,6 +13,7 @@ import type { FieldErrors } from './lib/validation'
 const EMPTY_SEARCH: SearchParams = { origin: '', destination: '', date: '' }
 const SEARCH_FIELDS: SearchField[] = ['origin', 'destination', 'date']
 const EXAMPLE_ROUTES: [string, string][] = [
+  ['NYC', 'LON'],
   ['JFK', 'LAX'],
   ['BOS', 'SEA'],
   ['SFO', 'NRT'],
@@ -24,7 +25,7 @@ function isSearchField(field: string): field is SearchField {
 }
 
 export default function App() {
-  const { airports, dataset } = useReferenceData()
+  const { places, dataset } = useReferenceData()
   const { state, search, reset } = useItinerarySearch()
   const [values, setValues] = useState<SearchParams>(() => readSearchFromUrl(window.location.search) ?? EMPTY_SEARCH)
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -57,7 +58,7 @@ export default function App() {
   /** Validates, then searches. Returns the invalid fields (empty when the search started). */
   const submit = useCallback(
     (input: SearchParams, updateUrl: boolean): SearchField[] => {
-      const result = validateSearch(input, airports)
+      const result = validateSearch(input, places?.known ?? null)
       if (!result.ok) {
         setErrors(result.errors)
         return SEARCH_FIELDS.filter((field) => result.errors[field])
@@ -70,7 +71,7 @@ export default function App() {
       runSearch(result.params)
       return []
     },
-    [airports, runSearch],
+    [places, runSearch],
   )
 
   // Run the search described by the URL on first load, and again when Back/Forward changes it.
@@ -88,7 +89,7 @@ export default function App() {
     if (readSearchFromUrl(window.location.search)) syncFromUrl()
     window.addEventListener('popstate', syncFromUrl)
     return () => window.removeEventListener('popstate', syncFromUrl)
-    // Deliberately once: `submit` changes identity when the airport list loads, and that must not
+    // Deliberately once: `submit` changes identity when the place lists load, and that must not
     // re-run the search. Validating without the list is fine here: the server checks the codes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -127,7 +128,7 @@ export default function App() {
         <SearchForm
           values={values}
           errors={errors}
-          airports={airports ?? []}
+          places={places}
           scheduleDates={firstDate && lastDate ? { first: firstDate, last: lastDate } : null}
           searching={state.status === 'loading'}
           onChange={handleChange}
@@ -145,7 +146,7 @@ export default function App() {
       case 'idle':
         return (
           <Message tone="neutral" title="Where would you like to go?">
-            <p>Enter two airports and a date to see every valid itinerary, shortest first.</p>
+            <p>Enter two airports or cities and a date to see every valid itinerary, shortest first.</p>
             <div className="examples">
               <span className="examples__label">Try:</span>
               {EXAMPLE_ROUTES.map(([origin, destination]) => (

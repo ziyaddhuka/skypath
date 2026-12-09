@@ -24,6 +24,10 @@ export function Results({ data }: { data: SearchResponse }) {
   // Sorting one result, or calling it "fastest", says nothing.
   const canCompare = data.count > 1
   const itineraryWord = data.count === 1 ? 'itinerary' : 'itineraries'
+  // Spell out what a city code stood for, so "NYC" is never a mystery: "NYC covers JFK, LGA, EWR".
+  const cityNotes = [data.origin, data.destination]
+    .filter((place) => place.type === 'CITY' && place.airports.length > 1)
+    .map((place) => `${place.code} covers ${place.airports.join(', ')}`)
 
   return (
     <section className="results" aria-labelledby="results-heading">
@@ -35,6 +39,7 @@ export function Results({ data }: { data: SearchResponse }) {
           <p className="results__subtitle">
             {formatDate(data.date)} · {data.count} {itineraryWord} · times are local to each airport
           </p>
+          {cityNotes.length > 0 && <p className="results__subtitle">{cityNotes.join(' · ')}</p>}
         </div>
         {canCompare && (
           <label className="sort">

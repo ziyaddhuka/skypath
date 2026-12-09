@@ -45,8 +45,8 @@ cd frontend && npm install && npm run dev
 ### Run the tests
 
 ```bash
-cd backend && ./mvnw test        # 52 tests
-cd frontend && npm test          # 80 tests
+cd backend && ./mvnw test        # 67 tests
+cd frontend && npm test          # 94 tests
 ```
 
 ## The six scenarios from the brief
@@ -69,8 +69,8 @@ All dates are `2024-03-15`. Each is covered by an automated test in
 
 ```jsonc
 {
-  "origin": { "code": "JFK", "name": "John F. Kennedy International", "city": "New York", "country": "US", "timezone": "America/New_York" },
-  "destination": { "code": "LAX", "...": "..." },
+  "origin": { "type": "AIRPORT", "code": "JFK", "name": "John F. Kennedy International", "city": "New York", "country": "US", "airports": ["JFK"] },
+  "destination": { "type": "AIRPORT", "code": "LAX", "...": "..." },
   "date": "2024-03-15",
   "count": 27,
   "itineraries": [
@@ -117,12 +117,35 @@ Errors use RFC 9457 problem details, with every problem reported at once:
   "detail": "Unknown airport code XXX.",
   "code": "VALIDATION_ERROR",
   "errors": [
-    { "field": "origin", "code": "UNKNOWN_AIRPORT", "message": "Unknown airport code XXX." }
+    { "field": "origin", "code": "UNKNOWN_LOCATION", "message": "Unknown airport or city code XXX." }
   ]
 }
 ```
 
-Field error codes: `REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_AIRPORT`, `SAME_AIRPORT`.
+Field error codes: `REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_LOCATION`, `SAME_LOCATION`.
+
+#### Searching by city
+
+`origin` and `destination` each take an airport code or a city code. A city stands for every
+airport in it:
+
+```
+GET /api/search?origin=NYC&destination=LAX&date=2024-03-15
+```
+
+returns 45 itineraries leaving from JFK, LGA or EWR, in one list sorted by duration. The
+response's `origin` is then `{ "type": "CITY", "code": "NYC", "airports": ["JFK", "LGA", "EWR"], ... }`.
+Each itinerary's segments still say exactly which airport it uses.
+
+| City code | Airports |
+|---|---|
+| `NYC` | JFK, LGA, EWR |
+| `TYO` | NRT, HND |
+| `LON`, `PAR`, `CHI`, `YTO` | LHR, CDG, ORD, YYZ (one airport each, so the same as searching the airport) |
+
+### `GET /api/cities`
+
+The cities that can be searched as a whole, each with its airports.
 
 ### `GET /api/airports`
 
@@ -231,6 +254,19 @@ Where the brief left room, I chose as follows.
 9. **All valid itineraries are returned**, with no cap or pagination. The largest result in
    this dataset is a few dozen.
 10. **Airport codes are case-insensitive** on input (`jfk` works).
+11. **City search (an addition, not in the brief).** The rules I chose:
+    - A trip starts at one airport of the origin city and ends at the **first** airport of the
+      destination city it reaches. It never passes through another airport of either city, so
+      it cannot take JFK → EWR to "leave" New York, or land at NRT and continue to HND.
+    - **Connections still never change airports**, even inside the searched city. Arriving at
+      JFK and leaving from LGA is not a connection.
+    - A city together with one of its own airports (NYC → JFK) is a validation error. Two
+      airports of one city named explicitly (NRT → HND) is a valid search.
+    - The date is each origin airport's own local date.
+    - City codes are standard metropolitan codes listed in `application.yml`, because the
+      dataset has city names but no city codes. Which airports belong to a city is read from
+      the dataset, not configured. Only cities whose code I was sure of are listed; the other
+      single-airport cities are searched by airport code.
 
 ## Decisions and tradeoffs
 
@@ -279,22 +315,23 @@ minimum connection times are exactly the kind of value that changes without a co
 
 ## Testing
 
-**Backend (52 tests)**
+**Backend (67 tests)**
 
 - `ItinerarySearchServiceTest`: each connection rule on a small hand-built schedule, at its
   boundaries: 44 vs 45 minutes, 89 vs 90, 6h00 vs 6h01, airport changes, stop limit, loops,
   date filtering across zones.
-- `RealDatasetSearchTest`: for every pair of airports in the real dataset, compares the search
-  against an independent brute-force enumeration of the rules. This guards the optimisations
+- `RealDatasetSearchTest`: for every pair of airports in the real dataset, and for city
+  searches such as New York to Tokyo, compares the search against an independent brute-force
+  enumeration of the rules. This guards the optimisations
   (binary search, pruning): if either ever dropped or invented an itinerary, the test fails.
 - `FlightDataParserTest`: each data quirk and each kind of invalid record.
 - `FlightSearchControllerTest`, `ScheduleControllerTest`: the HTTP contract, end to end against
   the real dataset, including the six scenarios from the brief.
 
-**Frontend (80 tests)**
+**Frontend (94 tests)**
 
 - Unit tests for formatting (local times, calendar-day offsets across the date line),
-  validation, sorting, filtering and airport matching.
+  validation, sorting, filtering and airport and city matching.
 - `App.test.tsx`: user-level tests with a faked API covering search, validation, loading,
   empty, server-error, network-error and retry states, plus the airport picker, result filters
   and URL handling.

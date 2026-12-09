@@ -1,4 +1,6 @@
-import type { Airport, SearchField, SearchParams } from '../api/types'
+import type { SearchField, SearchParams } from '../api/types'
+import { findPlace, placesOverlap } from './places'
+import type { Place } from './places'
 
 export type FieldErrors = Partial<Record<SearchField, string>>
 
@@ -19,33 +21,39 @@ function isRealDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
 }
 
-function airportError(label: string, code: string, airports: Airport[] | null): string | undefined {
-  if (code === '') return `Enter ${label === 'Origin' ? 'an origin' : 'a destination'} airport.`
-  if (!IATA_CODE.test(code)) return `${label} must be a 3-letter airport code, for example JFK.`
-  // Only checked when the airport list has loaded; otherwise the server is the judge.
-  if (airports && !airports.some((airport) => airport.code === code)) {
-    return `Unknown airport code ${code}.`
-  }
+function placeError(label: string, code: string, known: Place[] | null): string | undefined {
+  if (code === '') return `Enter ${label === 'Origin' ? 'an origin' : 'a destination'} airport or city.`
+  if (!IATA_CODE.test(code)) return `${label} must be a 3-letter airport or city code, for example JFK or NYC.`
+  // Only checked when the lists have loaded; otherwise the server is the judge.
+  if (known && !findPlace(known, code)) return `Unknown airport or city code ${code}.`
   return undefined
+}
+
+/** Same place twice, including a city against one of its own airports (NYC and JFK). */
+function sameLocation(origin: string, destination: string, known: Place[] | null): boolean {
+  if (origin === destination) return true
+  const from = known && findPlace(known, origin)
+  const to = known && findPlace(known, destination)
+  return Boolean(from && to && placesOverlap(from, to))
 }
 
 /**
  * Mirrors the server's rules so most mistakes are caught without a round trip. The server still
  * validates everything; its field errors are shown through the same UI.
  */
-export function validateSearch(input: SearchParams, airports: Airport[] | null): ValidationResult {
+export function validateSearch(input: SearchParams, known: Place[] | null): ValidationResult {
   const origin = normalizeCode(input.origin)
   const destination = normalizeCode(input.destination)
   const date = input.date.trim()
   const errors: FieldErrors = {}
 
-  const originError = airportError('Origin', origin, airports)
+  const originError = placeError('Origin', origin, known)
   if (originError) errors.origin = originError
 
-  const destinationError = airportError('Destination', destination, airports)
+  const destinationError = placeError('Destination', destination, known)
   if (destinationError) errors.destination = destinationError
-  else if (!originError && origin === destination) {
-    errors.destination = 'Origin and destination must be different airports.'
+  else if (!originError && sameLocation(origin, destination, known)) {
+    errors.destination = 'Origin and destination must be different places.'
   }
 
   if (date === '') errors.date = 'Choose a departure date.'

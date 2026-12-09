@@ -1,4 +1,5 @@
-import type { Airport, Itinerary, SearchResponse, Segment } from '../api/types'
+import type { Airport, City, Itinerary, SearchLocation, SearchResponse, Segment } from '../api/types'
+import { buildPlaces } from '../lib/places'
 
 export const JFK: Airport = { code: 'JFK', name: 'John F. Kennedy International', city: 'New York', country: 'US', timezone: 'America/New_York' }
 export const LGA: Airport = { code: 'LGA', name: 'LaGuardia Airport', city: 'New York', country: 'US', timezone: 'America/New_York' }
@@ -7,6 +8,19 @@ export const LAX: Airport = { code: 'LAX', name: 'Los Angeles International', ci
 export const SYD: Airport = { code: 'SYD', name: 'Sydney Kingsford Smith', city: 'Sydney', country: 'AU', timezone: 'Australia/Sydney' }
 
 export const AIRPORTS: Airport[] = [JFK, LGA, ORD, LAX, SYD]
+
+export const CITIES: City[] = [
+  { code: 'NYC', name: 'New York', country: 'US', airports: ['JFK', 'LGA'] },
+  { code: 'CHI', name: 'Chicago', country: 'US', airports: ['ORD'] },
+]
+
+export const PLACES = buildPlaces(AIRPORTS, CITIES)
+
+export function airportLocation(airport: Airport): SearchLocation {
+  return { type: 'AIRPORT', code: airport.code, name: airport.name, city: airport.city, country: airport.country, airports: [airport.code] }
+}
+
+export const NYC_LOCATION: SearchLocation = { type: 'CITY', code: 'NYC', name: 'New York', city: 'New York', country: 'US', airports: ['JFK', 'LGA'] }
 
 function segment(flightNumber: string, origin: Airport, destination: Airport, departureTime: string, arrivalTime: string, durationMinutes: number, price: number): Segment {
   return { flightNumber, airline: 'SkyPath Airways', aircraft: 'A320', origin, destination, departureTime, arrivalTime, durationMinutes, price }
@@ -50,5 +64,5 @@ export const OVERNIGHT: Itinerary = {
 }
 
 export function searchResponse(itineraries: Itinerary[], date = '2024-03-15'): SearchResponse {
-  return { origin: JFK, destination: LAX, date, count: itineraries.length, itineraries }
+  return { origin: airportLocation(JFK), destination: airportLocation(LAX), date, count: itineraries.length, itineraries }
 }

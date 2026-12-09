@@ -1,4 +1,4 @@
-import type { Airport, DatasetSummary, FieldError, SearchParams, SearchResponse } from './types'
+import type { Airport, City, DatasetSummary, FieldError, SearchParams, SearchResponse } from './types'
 
 /**
  * - validation: the server rejected the input; fieldErrors says which fields and why
@@ -75,6 +75,10 @@ export function searchItineraries(params: SearchParams, signal?: AbortSignal): P
 
 export function fetchAirports(signal?: AbortSignal): Promise<Airport[]> {
   return request<Airport[]>('/api/airports', signal)
+}
+
+export function fetchCities(signal?: AbortSignal): Promise<City[]> {
+  return request<City[]>('/api/cities', signal)
 }
 
 export function fetchDatasetSummary(signal?: AbortSignal): Promise<DatasetSummary> {

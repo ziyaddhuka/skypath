@@ -8,6 +8,25 @@ export interface Airport {
   timezone: string
 }
 
+/** A city that can be searched as a whole, with the codes of the airports it stands for. */
+export interface City {
+  code: string
+  name: string
+  country: string
+  airports: string[]
+}
+
+/** One end of a search as the server understood it: an airport, or a city covering several. */
+export interface SearchLocation {
+  type: 'AIRPORT' | 'CITY'
+  code: string
+  /** Airport name, or the city name for a city. */
+  name: string
+  city: string
+  country: string
+  airports: string[]
+}
+
 export interface Segment {
   flightNumber: string
   airline: string | null
@@ -43,8 +62,8 @@ export interface Itinerary {
 }
 
 export interface SearchResponse {
-  origin: Airport
-  destination: Airport
+  origin: SearchLocation
+  destination: SearchLocation
   date: string
   count: number
   itineraries: Itinerary[]
@@ -66,6 +85,7 @@ export interface FieldError {
 }
 
 export interface SearchParams {
+  /** Airport code (JFK) or city code (NYC). */
   origin: string
   destination: string
   date: string
