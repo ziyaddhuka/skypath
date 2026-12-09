@@ -11,8 +11,8 @@ Search direct, 1-stop and 2-stop flight itineraries between two airports for a g
 Requires Docker.
 
 ```bash
-git clone <your-repo>
-cd <your-repo>
+git clone https://github.com/ziyaddhuka/skypath.git
+cd skypath
 docker-compose up
 ```
 
