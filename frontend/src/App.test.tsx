@@ -1,0 +1,259 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import type { SearchResponse } from './api/types'
+import { AIRPORTS, DIRECT, ONE_STOP, OVERNIGHT, searchResponse } from './test/fixtures'
+
+type SearchHandler = (query: URLSearchParams) => Response | Promise<Response>
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+const DATASET = { airportCount: 5, flightCount: 10, firstDepartureDate: '2024-03-15', lastDepartureDate: '2024-03-16' }
+
+/** Replaces fetch with a tiny fake API. Returns the mock so tests can inspect the calls made. */
+function mockApi(onSearch: SearchHandler = () => json(searchResponse([DIRECT, ONE_STOP, OVERNIGHT]))) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost')
+    if (url.pathname === '/api/airports') return json(AIRPORTS)
+    if (url.pathname === '/api/dataset') return json(DATASET)
+    if (url.pathname === '/api/search') return onSearch(url.searchParams)
+    return json({ title: 'Not Found' }, 404)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function searchCalls(fetchMock: ReturnType<typeof mockApi>): string[] {
+  return fetchMock.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith('/api/search'))
+}
+
+async function fillAndSubmit(origin: string, destination: string) {
+  const user = userEvent.setup()
+  // Wait for the default date so the form is complete.
+  await waitFor(() => expect(screen.getByLabelText('Departure date')).toHaveValue('2024-03-15'))
+  if (origin) await user.type(screen.getByLabelText('From'), origin)
+  if (destination) await user.type(screen.getByLabelText('To'), destination)
+  await user.click(screen.getByRole('button', { name: 'Search flights' }))
+  return user
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/')
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('App', () => {
+  it('starts with a prompt and defaults the date to the first day with flights', async () => {
+    mockApi()
+    render(<App />)
+
+    expect(screen.getByRole('heading', { name: 'Where would you like to go?' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Departure date')).toHaveValue('2024-03-15'))
+  })
+
+  it('searches and shows segments, layovers, total duration and price', async () => {
+    const fetchMock = mockApi()
+    render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+
+    const connection = await screen.findByRole('article', { name: /1 stop/ })
+    expect(searchCalls(fetchMock)).toEqual(['/api/search?origin=JFK&destination=LAX&date=2024-03-15'])
+    expect(screen.getByRole('heading', { name: 'New York (JFK) to Los Angeles (LAX)' })).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+
+    const card = within(connection)
+    expect(card.getByText('7h 30m')).toBeInTheDocument()
+    expect(card.getByText('$214.00')).toBeInTheDocument()
+    expect(card.getByText(/SP110 · SkyPath Airways · A320 · 2h 30m · \$99\.00/)).toBeInTheDocument()
+    expect(card.getByText(/SP120/)).toBeInTheDocument()
+    expect(card.getByText('45m layover')).toBeInTheDocument()
+    expect(card.getByText('in Chicago (ORD)')).toBeInTheDocument()
+    expect(card.getByText(/Domestic connection · minimum 45m/)).toBeInTheDocument()
+    expect(card.getByText('Tight connection')).toBeInTheDocument()
+    expect(card.getByText('Cheapest')).toBeInTheDocument()
+  })
+
+  it('shows airport-local times and marks next-day arrivals', async () => {
+    mockApi()
+    render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+
+    const overnight = within(await screen.findByRole('article', { name: /21h 15m/ }))
+    // Summary and segment row both show the 00:15 arrival, each flagged as the next day.
+    expect(overnight.getAllByText('00:15', { exact: false })).toHaveLength(2)
+    expect(overnight.getAllByText('+1')).toHaveLength(2)
+
+    const direct = within(screen.getByRole('article', { name: /6h 15m/ }))
+    expect(direct.getAllByText('08:30')).toHaveLength(2)
+    expect(direct.queryByText('+1')).not.toBeInTheDocument()
+  })
+
+  it('validates the form before calling the API', async () => {
+    const fetchMock = mockApi()
+    render(<App />)
+    const user = await fillAndSubmit('', '')
+
+    expect(screen.getByText('Enter an origin airport.')).toBeInTheDocument()
+    expect(screen.getByText('Enter a destination airport.')).toBeInTheDocument()
+    expect(screen.getByLabelText('From')).toHaveFocus()
+    expect(screen.getByLabelText('From')).toBeInvalid()
+    expect(searchCalls(fetchMock)).toEqual([])
+
+    // Typing clears that field's error straight away.
+    await user.type(screen.getByLabelText('From'), 'J')
+    expect(screen.queryByText('Enter an origin airport.')).not.toBeInTheDocument()
+  })
+
+  it('rejects an unknown airport and the same airport twice', async () => {
+    const fetchMock = mockApi()
+    render(<App />)
+    const user = await fillAndSubmit('XXX', 'LAX')
+
+    expect(screen.getByText("We don't have an airport with the code XXX.")).toBeInTheDocument()
+
+    await user.clear(screen.getByLabelText('From'))
+    await user.type(screen.getByLabelText('From'), 'LAX')
+    await user.click(screen.getByRole('button', { name: 'Search flights' }))
+
+    expect(screen.getByText('Origin and destination must be different airports.')).toBeInTheDocument()
+    expect(searchCalls(fetchMock)).toEqual([])
+  })
+
+  it('shows a loading state while the search is in flight', async () => {
+    let finish: (response: Response) => void = () => undefined
+    mockApi(() => new Promise<Response>((resolve) => (finish = resolve)))
+    render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+
+    expect(await screen.findByText('Searching for flights…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Searching…' })).toBeDisabled()
+
+    finish(json(searchResponse([DIRECT])))
+    expect(await screen.findByRole('article')).toBeInTheDocument()
+    expect(screen.queryByText('Searching for flights…')).not.toBeInTheDocument()
+  })
+
+  it('shows an empty state, and offers a date that has flights when the date is outside the schedule', async () => {
+    const empty: SearchResponse = searchResponse([], '2025-01-01')
+    const fetchMock = mockApi((query) => json(query.get('date') === '2025-01-01' ? empty : searchResponse([DIRECT])))
+    window.history.replaceState(null, '', '/?origin=JFK&destination=LAX&date=2025-01-01')
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'No itineraries found' })).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Search Fri, Mar 15, 2024 instead' }))
+
+    expect(await screen.findByRole('article')).toBeInTheDocument()
+    expect(searchCalls(fetchMock).at(-1)).toBe('/api/search?origin=JFK&destination=LAX&date=2024-03-15')
+    expect(screen.getByLabelText('Departure date')).toHaveValue('2024-03-15')
+  })
+
+  it('shows field errors returned by the server', async () => {
+    // The airport list fails to load, so the unknown code is only caught by the server.
+    const problem = {
+      status: 400,
+      title: 'Invalid search request',
+      detail: "We don't have an airport with the code XXX.",
+      code: 'VALIDATION_ERROR',
+      errors: [{ field: 'origin', code: 'UNKNOWN_AIRPORT', message: "We don't have an airport with the code XXX." }],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === '/api/dataset') return json(DATASET)
+      if (url.pathname === '/api/search') return json(problem, 400)
+      return json({}, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+    await fillAndSubmit('XXX', 'LAX')
+
+    expect(await screen.findByText("We don't have an airport with the code XXX.")).toBeInTheDocument()
+    expect(screen.getByLabelText('From')).toBeInvalid()
+    expect(screen.getByRole('heading', { name: 'Check your search' })).toBeInTheDocument()
+  })
+
+  it('shows a server failure with a retry that works', async () => {
+    let attempts = 0
+    mockApi(() => (++attempts === 1 ? json({ status: 500, title: 'Internal server error' }, 500) : json(searchResponse([DIRECT]))))
+    render(<App />)
+    const user = await fillAndSubmit('JFK', 'LAX')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByRole('article')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('explains when the service cannot be reached', async () => {
+    mockApi(() => Promise.reject(new TypeError('Failed to fetch')))
+    render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Can't reach the flight service")
+  })
+
+  it('treats a non-JSON gateway error as the service being unreachable', async () => {
+    mockApi(() => new Response('<html>502 Bad Gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }))
+    render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Can't reach the flight service")
+  })
+
+  it('filters by stops and re-sorts without another request', async () => {
+    const fetchMock = mockApi()
+    render(<App />)
+    const user = await fillAndSubmit('JFK', 'LAX')
+    await screen.findAllByRole('article')
+
+    await user.click(screen.getByRole('button', { name: /^Direct/ }))
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: /^All/ }))
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'Lowest price')
+    expect(screen.getAllByRole('article')[0]).toHaveAccessibleName(/\$214\.00/)
+    expect(searchCalls(fetchMock)).toHaveLength(1)
+  })
+
+  it('puts the search in the URL and runs a search found in the URL', async () => {
+    const fetchMock = mockApi()
+    const { unmount } = render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+    await screen.findAllByRole('article')
+    expect(window.location.search).toBe('?origin=JFK&destination=LAX&date=2024-03-15')
+    unmount()
+
+    fetchMock.mockClear()
+    render(<App />)
+    expect(await screen.findAllByRole('article')).toHaveLength(3)
+    expect(screen.getByLabelText('From')).toHaveValue('JFK')
+    expect(screen.getByLabelText('To')).toHaveValue('LAX')
+  })
+
+  it('suggests airports by city and fills in the code', async () => {
+    mockApi()
+    render(<App />)
+    const user = userEvent.setup()
+    await waitFor(() => expect(screen.getByLabelText('Departure date')).toHaveValue('2024-03-15'))
+
+    await user.type(screen.getByLabelText('From'), 'chic')
+    const option = await screen.findByRole('option', { name: /ORD/ })
+    await user.click(option)
+    expect(screen.getByLabelText('From')).toHaveValue('ORD')
+
+    await user.type(screen.getByLabelText('To'), 'los')
+    await user.keyboard('{Enter}')
+    expect(screen.getByLabelText('To')).toHaveValue('LAX')
+
+    await user.click(screen.getByRole('button', { name: 'Swap origin and destination' }))
+    expect(screen.getByLabelText('From')).toHaveValue('LAX')
+    expect(screen.getByLabelText('To')).toHaveValue('ORD')
+  })
+})
