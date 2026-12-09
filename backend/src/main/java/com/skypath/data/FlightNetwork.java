@@ -126,6 +126,9 @@ public class FlightNetwork {
 	 * over-estimates, which makes it safe to prune with.
 	 */
 	public OptionalInt minFlightsBetween(Airport from, Airport to) {
+		if (from.code().equals(to.code())) {
+			return OptionalInt.of(0);
+		}
 		Integer hops = minFlights.getOrDefault(from.code(), Map.of()).get(to.code());
 		return (hops != null) ? OptionalInt.of(hops) : OptionalInt.empty();
 	}
