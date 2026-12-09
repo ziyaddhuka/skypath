@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: skypath-backend
+
+skypath:
+  # Any Spring resource location. The default suits running from the backend/ directory;
+  # the container overrides it with SKYPATH_DATA_LOCATION.
+  data-location: file:../flights.json
+  connections:
+    min-domestic-layover: 45m
+    min-international-layover: 90m
+    max-layover: 6h
+    max-stops: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
