@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calendarDaysBetween, dayOffsetLabel, formatDate, formatDuration, formatPrice, localDate, localTime, stopsLabel } from './format'
+import { calendarDaysBetween, dayOffsetLabel, formatDate, formatDateRange, formatDuration, formatPrice, localDate, localTime, stopsLabel } from './format'
 
 describe('formatDuration', () => {
   it.each([
@@ -25,6 +25,15 @@ describe('local time and date', () => {
     expect(formatDate('2024-03-15')).toBe('Fri, Mar 15, 2024')
     expect(formatDate('2024-03-15T23:30:00-07:00')).toBe('Fri, Mar 15, 2024')
     expect(formatDate('2024-03-16T00:30:00+11:00')).toBe('Sat, Mar 16, 2024')
+  })
+})
+
+describe('formatDateRange', () => {
+  it('shortens a range as far as it can without losing information', () => {
+    expect(formatDateRange('2024-03-15', '2024-03-15')).toBe('Mar 15, 2024')
+    expect(formatDateRange('2024-03-15', '2024-03-16')).toBe('Mar 15 \u2013 16, 2024')
+    expect(formatDateRange('2024-03-30', '2024-04-02')).toBe('Mar 30 \u2013 Apr 2, 2024')
+    expect(formatDateRange('2023-12-30', '2024-01-02')).toBe('Dec 30, 2023 \u2013 Jan 2, 2024')
   })
 })
 

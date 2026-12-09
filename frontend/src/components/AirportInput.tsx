@@ -140,7 +140,7 @@ export function AirportInput({ label, name, value, onChange, airports, error, pl
         </p>
       ) : (
         <p id={hintId} className="field__hint">
-          {selected ? `${selected.city} · ${selected.name}` : ' '}
+          {selected ? `${selected.city} · ${selected.name}` : '\u00a0'}
         </p>
       )}
     </div>

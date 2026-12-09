@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import type { FormEvent } from 'react'
 import type { Airport, SearchField, SearchParams } from '../api/types'
-import { formatDate } from '../lib/format'
+import { formatDateRange } from '../lib/format'
 import type { FieldErrors } from '../lib/validation'
 import { AirportInput } from './AirportInput'
 
@@ -33,11 +33,7 @@ export function SearchForm({ values, errors, airports, scheduleDates, searching,
     if (first) refs[first].current?.focus()
   }
 
-  const dateHint = scheduleDates
-    ? scheduleDates.first === scheduleDates.last
-      ? `Flights available on ${formatDate(scheduleDates.first)}`
-      : `Flights available ${formatDate(scheduleDates.first)} to ${formatDate(scheduleDates.last)}`
-    : ' '
+  const dateHint = scheduleDates ? `Flights on ${formatDateRange(scheduleDates.first, scheduleDates.last)}` : '\u00a0'
 
   return (
     // noValidate: validation messages come from our own rules, shown consistently next to each field.

@@ -71,3 +71,18 @@ export function stopsLabel(stops: number): string {
   if (stops === 0) return 'Direct'
   return stops === 1 ? '1 stop' : `${stops} stops`
 }
+
+const shortDateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+/** Compact range for tight spaces: "Mar 15 – 16, 2024", "Mar 30 – Apr 2, 2024", "Mar 15, 2024". */
+export function formatDateRange(firstIso: string, lastIso: string): string {
+  const first = new Date(dateOnlyToUtcMs(firstIso))
+  const last = new Date(dateOnlyToUtcMs(lastIso))
+  const year = last.getUTCFullYear()
+  if (firstIso === lastIso) return `${shortDateFormat.format(first)}, ${year}`
+  if (first.getUTCFullYear() !== year) {
+    return `${shortDateFormat.format(first)}, ${first.getUTCFullYear()} \u2013 ${shortDateFormat.format(last)}, ${year}`
+  }
+  const end = first.getUTCMonth() === last.getUTCMonth() ? String(last.getUTCDate()) : shortDateFormat.format(last)
+  return `${shortDateFormat.format(first)} \u2013 ${end}, ${year}`
+}
