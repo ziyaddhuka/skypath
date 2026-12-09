@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import type { SearchResponse } from '../api/types'
-import { formatDate, stopsLabel } from '../lib/format'
-import { arrangeItineraries, countByStops, findHighlights } from '../lib/results'
-import type { SortKey, StopsFilter } from '../lib/results'
+import { formatDate } from '../lib/format'
+import { arrangeItineraries, countActiveFilters, findHighlights, NO_FILTERS } from '../lib/results'
+import type { Filters, SortKey } from '../lib/results'
+import { Message } from './Feedback'
 import { ItineraryCard } from './ItineraryCard'
+import { ResultsFilters } from './ResultsFilters'
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'duration', label: 'Shortest trip' },
@@ -11,20 +13,17 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'departure', label: 'Earliest departure' },
 ]
 
-const STOP_OPTIONS: (0 | 1 | 2)[] = [0, 1, 2]
-
-/** Non-empty results, with client-side sorting and filtering. Sorting never refetches. */
+/** Non-empty results, with client-side sorting and filtering. Neither ever refetches. */
 export function Results({ data }: { data: SearchResponse }) {
   const [sort, setSort] = useState<SortKey>('duration')
-  const [stops, setStops] = useState<StopsFilter>('any')
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS)
 
-  const counts = useMemo(() => countByStops(data.itineraries), [data.itineraries])
   const highlights = useMemo(() => findHighlights(data.itineraries), [data.itineraries])
-  const visible = useMemo(() => arrangeItineraries(data.itineraries, sort, stops), [data.itineraries, sort, stops])
-  // Only offer choices that change something: a stop count nobody has, or sorting one result, is noise.
-  const stopChoices = STOP_OPTIONS.filter((option) => counts[option])
-  const canFilter = stopChoices.length > 1
-  const canSort = data.count > 1
+  const visible = useMemo(() => arrangeItineraries(data.itineraries, sort, filters), [data.itineraries, sort, filters])
+  const activeFilters = countActiveFilters(filters)
+  // Sorting one result, or calling it "fastest", says nothing.
+  const canCompare = data.count > 1
+  const itineraryWord = data.count === 1 ? 'itinerary' : 'itineraries'
 
   return (
     <section className="results" aria-labelledby="results-heading">
@@ -34,10 +33,10 @@ export function Results({ data }: { data: SearchResponse }) {
             {data.origin.city} ({data.origin.code}) to {data.destination.city} ({data.destination.code})
           </h2>
           <p className="results__subtitle">
-            {formatDate(data.date)} · {data.count} {data.count === 1 ? 'itinerary' : 'itineraries'} · times are local to each airport
+            {formatDate(data.date)} · {data.count} {itineraryWord} · times are local to each airport
           </p>
         </div>
-        {canSort && (
+        {canCompare && (
           <label className="sort">
             <span className="sort__label">Sort by</span>
             <select className="sort__select" value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
@@ -51,30 +50,33 @@ export function Results({ data }: { data: SearchResponse }) {
         )}
       </div>
 
-      {canFilter && (
-        <div className="filters" role="group" aria-label="Filter by number of stops">
-          <button type="button" className="chip" aria-pressed={stops === 'any'} onClick={() => setStops('any')}>
-            All <span className="chip__count">{data.count}</span>
+      {canCompare && <ResultsFilters itineraries={data.itineraries} filters={filters} onChange={setFilters} />}
+
+      {activeFilters > 0 && (
+        <p className="results__filtered" role="status">
+          Showing {visible.length} of {data.count} {itineraryWord}
+          <button type="button" className="link-button" onClick={() => setFilters(NO_FILTERS)}>
+            Clear {activeFilters === 1 ? 'filter' : 'filters'}
           </button>
-          {stopChoices.map((option) => (
-            <button key={option} type="button" className="chip" aria-pressed={stops === option} onClick={() => setStops(option)}>
-              {stopsLabel(option)} <span className="chip__count">{counts[option]}</span>
-            </button>
-          ))}
-        </div>
+        </p>
       )}
 
-      <ol className="cards">
-        {visible.map((itinerary) => (
-          <ItineraryCard
-            key={itinerary.id}
-            itinerary={itinerary}
-            // "Fastest of one" says nothing, so badges need something to compare against.
-            fastest={canSort && itinerary.id === highlights.fastestId}
-            cheapest={canSort && itinerary.id === highlights.cheapestId}
-          />
-        ))}
-      </ol>
+      {visible.length === 0 ? (
+        <Message tone="neutral" title="No itineraries match these filters" action={{ label: 'Clear filters', onClick: () => setFilters(NO_FILTERS) }}>
+          <p>Try widening the times, duration or price.</p>
+        </Message>
+      ) : (
+        <ol className="cards">
+          {visible.map((itinerary) => (
+            <ItineraryCard
+              key={itinerary.id}
+              itinerary={itinerary}
+              fastest={canCompare && itinerary.id === highlights.fastestId}
+              cheapest={canCompare && itinerary.id === highlights.cheapestId}
+            />
+          ))}
+        </ol>
+      )}
     </section>
   )
 }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -239,10 +239,59 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: /^Direct/ }))
     expect(screen.getAllByRole('article')).toHaveLength(2)
 
-    await user.click(screen.getByRole('button', { name: /^All/ }))
+    await user.click(screen.getByRole('button', { name: /^Any stops/ }))
     await user.selectOptions(screen.getByLabelText('Sort by'), 'Lowest price')
     expect(screen.getAllByRole('article')[0]).toHaveAccessibleName(/\$214\.00/)
     expect(searchCalls(fetchMock)).toHaveLength(1)
+  })
+
+  it('filters by arrival time, total duration and price, and can clear them', async () => {
+    const fetchMock = mockApi()
+    render(<App />)
+    const user = await fillAndSubmit('JFK', 'LAX')
+    await screen.findAllByRole('article')
+
+    // Arrival: only the connection lands in the afternoon (13:30).
+    await user.selectOptions(screen.getByLabelText('Arrival time'), 'Afternoon (12:00 – 17:59)')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByRole('article')).toHaveAccessibleName(/1 stop/)
+    expect(screen.getByText('Showing 1 of 3 itineraries')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clear filter' }))
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+
+    // Duration: up to 7h 30m drops the 21h 15m itinerary.
+    fireEvent.change(screen.getByLabelText(/Total duration/), { target: { value: '450' } })
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getByText('Up to 7h 30m')).toBeInTheDocument()
+
+    // Price on top of that: up to $220 leaves only the $214 connection.
+    fireEvent.change(screen.getByLabelText(/Total price/), { target: { value: '220' } })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Showing 1 of 3 itineraries')).toBeInTheDocument()
+
+    // Filters that exclude everything explain themselves and offer a way out.
+    await user.selectOptions(screen.getByLabelText('Arrival time'), 'Morning (06:00 – 11:59)')
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'No itineraries match these filters' })).toBeInTheDocument()
+
+    await user.click(screen.getAllByRole('button', { name: 'Clear filters' })[0])
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
+    expect(searchCalls(fetchMock)).toHaveLength(1)
+  })
+
+  it('does not offer a time-of-day choice that no itinerary falls in', async () => {
+    mockApi()
+    render(<App />)
+    await fillAndSubmit('JFK', 'LAX')
+    await screen.findAllByRole('article')
+
+    // All three fixtures depart in the morning, so a departure filter could not narrow anything.
+    expect(screen.queryByLabelText('Departure time')).not.toBeInTheDocument()
+    // Nothing arrives in the evening.
+    expect(within(screen.getByLabelText('Arrival time')).getByRole('option', { name: /Evening/ })).toBeDisabled()
+    expect(within(screen.getByLabelText('Arrival time')).getByRole('option', { name: /Afternoon/ })).toBeEnabled()
   })
 
   it('only offers filters and sorting that would change something', async () => {

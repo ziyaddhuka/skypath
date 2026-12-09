@@ -46,7 +46,7 @@ cd frontend && npm install && npm run dev
 
 ```bash
 cd backend && ./mvnw test        # 52 tests
-cd frontend && npm test          # 55 tests
+cd frontend && npm test          # 76 tests
 ```
 
 ## The six scenarios from the brief
@@ -264,9 +264,11 @@ it into its own zone, which is documented above.
 **nginx proxies `/api`** so the browser uses one origin. That removes CORS configuration
 entirely, in exchange for the frontend container depending on the backend's hostname.
 
-**Sorting and filtering in the browser.** The API returns the complete, duration-sorted list,
-and re-sorting by price or filtering by stops is instant. This works because result sets are
-small; with pagination it would have to move to the server.
+**Sorting and filtering in the browser.** The API returns the complete, duration-sorted list.
+Re-sorting (duration, price, departure) and filtering (stops, departure and arrival time of
+day, maximum duration, maximum price) happen on that list and are instant. A filter is only
+offered when it could narrow the current results. This works because result sets are small;
+with pagination, sorting and filtering would have to move to the server.
 
 **Plain CSS, no component library, no router, no data-fetching library.** One screen with one
 request did not justify them. The cost is hand-written code for the combobox and for request
@@ -289,12 +291,13 @@ minimum connection times are exactly the kind of value that changes without a co
 - `FlightSearchControllerTest`, `ScheduleControllerTest`: the HTTP contract, end to end against
   the real dataset, including the six scenarios from the brief.
 
-**Frontend (55 tests)**
+**Frontend (76 tests)**
 
 - Unit tests for formatting (local times, calendar-day offsets across the date line),
-  validation, sorting and airport matching.
+  validation, sorting, filtering and airport matching.
 - `App.test.tsx`: user-level tests with a faked API covering search, validation, loading,
-  empty, server-error, network-error and retry states, plus the airport picker and URL handling.
+  empty, server-error, network-error and retry states, plus the airport picker, result filters
+  and URL handling.
 
 ## What I would improve with more time
 
